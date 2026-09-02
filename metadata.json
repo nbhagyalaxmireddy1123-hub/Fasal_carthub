@@ -1,0 +1,8 @@
+{
+  "name": "Remix FasalCart",
+  "description": "Digital agricultural marketplace connecting Farmers, FPOs, Buyers, and Admins with transparent supply chains, AI demand forecasting, price analytics, route weather, and smart matching.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
