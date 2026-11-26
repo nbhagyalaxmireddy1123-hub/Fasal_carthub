@@ -184,7 +184,7 @@ export const MandiPriceView: React.FC<MandiPriceViewProps> = ({ onSelectCommodit
           </div>
           <div>
             <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">{t('dailyYardVolume', 'Daily Yard Volume')}</div>
-            <div className="text-xl font-black text-slate-900">{totalVolumeTracked.toLocaleString()} MT</div>
+            <div className="text-xl font-black text-slate-900">{(totalVolumeTracked || 0).toLocaleString()} MT</div>
             <div className="text-[10px] text-slate-400">{t('aggregatedEnam', 'Aggregated from e-NAM portals')}</div>
           </div>
         </div>
@@ -245,25 +245,25 @@ export const MandiPriceView: React.FC<MandiPriceViewProps> = ({ onSelectCommodit
             <div className="text-left space-y-1">
               <div className="text-[11px] text-slate-300">{t('apmcMandiGrossReturn', 'APMC Mandi Gross Return')}</div>
               <div className="font-mono text-base font-bold text-slate-300">
-                ₹{(selectedCalcMandi.modalPrice * calcQuantityQuintals).toLocaleString()}
+                ₹{((selectedCalcMandi.modalPrice || 0) * calcQuantityQuintals).toLocaleString()}
               </div>
               <div className="text-[10px] text-rose-300">
-                -₹{Math.round(selectedCalcMandi.modalPrice * calcQuantityQuintals * 0.08).toLocaleString()} ({t('estArhatiyaCess', 'est. Arhatiya/Cess')})
+                -₹{Math.round((selectedCalcMandi.modalPrice || 0) * calcQuantityQuintals * 0.08).toLocaleString()} ({t('estArhatiyaCess', 'est. Arhatiya/Cess')})
               </div>
             </div>
 
             <div className="bg-emerald-500/20 border border-emerald-400/40 p-3.5 rounded-xl space-y-0.5">
               <div className="text-[10px] uppercase tracking-wider font-bold text-emerald-300">{t('fasalcartNetReturn', 'FasalCart Net Return')}</div>
               <div className="font-mono text-lg font-black text-emerald-300">
-                ₹{((selectedCalcMandi.fasalCartAvgPrice || Math.round(selectedCalcMandi.modalPrice * 1.12)) * calcQuantityQuintals).toLocaleString()}
+                ₹{(((selectedCalcMandi.fasalCartAvgPrice || Math.round((selectedCalcMandi.modalPrice || 2000) * 1.12))) * calcQuantityQuintals).toLocaleString()}
               </div>
               <div className="text-[11px] font-bold text-white flex items-center gap-1">
                 <Coins className="w-3.5 h-3.5 text-amber-300" />
                 <span>
                   +₹
                   {(
-                    ((selectedCalcMandi.fasalCartAvgPrice || Math.round(selectedCalcMandi.modalPrice * 1.12)) -
-                      selectedCalcMandi.modalPrice) *
+                    ((selectedCalcMandi.fasalCartAvgPrice || Math.round((selectedCalcMandi.modalPrice || 2000) * 1.12)) -
+                      (selectedCalcMandi.modalPrice || 0)) *
                     calcQuantityQuintals
                   ).toLocaleString()}{' '}
                   {t('extraDirectIncome', 'Extra Direct Income')}
@@ -366,13 +366,13 @@ export const MandiPriceView: React.FC<MandiPriceViewProps> = ({ onSelectCommodit
                         </div>
                       </td>
                       <td className="py-4 px-3 font-mono font-bold text-slate-900 text-sm">
-                        ₹{m.modalPrice.toLocaleString()} / Qtl
+                        ₹{(m.modalPrice || 0).toLocaleString()} / Qtl
                         <div className="text-[10px] text-slate-400 font-normal">
-                          {t('range', 'Range')}: ₹{m.minPrice} - ₹{m.maxPrice}
+                          {t('range', 'Range')}: ₹{m.minPrice || 0} - ₹{m.maxPrice || 0}
                         </div>
                       </td>
                       <td className="py-4 px-3 font-mono font-bold text-emerald-700 text-base">
-                        ₹{fcPrice.toLocaleString()} / Qtl
+                        ₹{(fcPrice || 0).toLocaleString()} / Qtl
                       </td>
                       <td className="py-4 px-3">
                         <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-900 font-bold px-2 py-0.5 rounded-full text-[11px]">
@@ -382,13 +382,13 @@ export const MandiPriceView: React.FC<MandiPriceViewProps> = ({ onSelectCommodit
                       </td>
                       <td className="py-4 px-3 font-mono text-slate-600">
                         {m.mspRate && m.mspRate > 0 ? (
-                          <span className="font-semibold text-slate-800">₹{m.mspRate.toLocaleString()}/Qtl</span>
+                          <span className="font-semibold text-slate-800">₹{(m.mspRate || 0).toLocaleString()}/Qtl</span>
                         ) : (
                           <span className="text-slate-400">{t('marketDriven', 'Market Driven')}</span>
                         )}
                       </td>
                       <td className="py-4 px-3 font-mono text-slate-600">
-                        {m.arrivalQuantityMT ? `${m.arrivalQuantityMT.toLocaleString()} MT` : '850 MT'}
+                        {m.arrivalQuantityMT ? `${(m.arrivalQuantityMT || 0).toLocaleString()} MT` : '850 MT'}
                       </td>
                       <td className="py-4 px-3">
                         {m.trend === 'up' ? (

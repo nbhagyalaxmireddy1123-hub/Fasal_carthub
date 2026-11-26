@@ -24,6 +24,7 @@ import {
   Sprout,
   Warehouse,
   PhoneCall,
+  ShoppingCart,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -35,7 +36,9 @@ interface LandingPageProps {
   reviews: MarketplaceReview[];
   setCurrentView: (view: string) => void;
   openAuthModal: (mode: 'login' | 'register', defaultRole?: UserRole) => void;
+  openAdminAuthModal?: () => void;
   openReviewModal: () => void;
+  onSelectProcure?: (produce: ProduceListing) => void;
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({
@@ -43,9 +46,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   reviews,
   setCurrentView,
   openAuthModal,
+  openAdminAuthModal,
   openReviewModal,
+  onSelectProcure,
 }) => {
-  const { switchRole } = useAuth();
+  const { switchRole, isLoggedIn, user } = useAuth();
   const { language, setLanguage, languages, currentLanguageOption, t } = useLanguage();
 
   const [activeTab, setActiveTab] = useState<'farmer' | 'fpo' | 'buyer' | 'admin'>('farmer');
@@ -94,8 +99,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="flex flex-wrap items-center gap-3.5 pt-2">
                 <button
                   onClick={() => {
-                    switchRole('farmer');
-                    setCurrentView('dashboard');
+                    openAuthModal('login', 'farmer');
                   }}
                   className="px-6 py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm rounded-xl shadow-lg shadow-emerald-950/40 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
                 >
@@ -105,8 +109,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
                 <button
                   onClick={() => {
-                    switchRole('fpo');
-                    setCurrentView('dashboard');
+                    openAuthModal('login', 'fpo');
                   }}
                   className="px-5 py-3 bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-sm rounded-xl border border-amber-400/40 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2 cursor-pointer shadow-md"
                 >
@@ -116,8 +119,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
                 <button
                   onClick={() => {
-                    switchRole('buyer');
-                    setCurrentView('dashboard');
+                    openAuthModal('login', 'buyer');
                   }}
                   className="px-6 py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm rounded-xl shadow-lg shadow-amber-950/20 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
                 >
@@ -127,8 +129,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
                 <button
                   onClick={() => {
-                    switchRole('admin');
-                    setCurrentView('dashboard');
+                    if (openAdminAuthModal) {
+                      openAdminAuthModal();
+                    } else {
+                      openAuthModal('login', 'admin');
+                    }
                   }}
                   className="px-5 py-3 bg-slate-900 hover:bg-slate-800 text-slate-300 font-semibold text-sm rounded-xl border border-slate-700 transition-all cursor-pointer"
                 >
@@ -452,8 +457,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="flex justify-center">
                 <button
                   onClick={() => {
-                    switchRole('fpo');
-                    setCurrentView('dashboard');
+                    openAuthModal('login', 'fpo');
                   }}
                   className="px-6 py-3 bg-slate-900 hover:bg-slate-800 text-amber-300 font-bold rounded-xl text-xs flex items-center gap-2 cursor-pointer shadow-md transition-all hover:scale-[1.02]"
                 >
@@ -593,11 +597,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500">{t('listedPrice', 'Listed Price')}:</span>
-                    <strong className="text-emerald-800 font-mono text-sm">₹{crop.pricePerUnit.toLocaleString()}/Qtl</strong>
+                    <strong className="text-emerald-800 font-mono text-sm">₹{(crop.pricePerUnit || 0).toLocaleString()}/Qtl</strong>
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-slate-400">
                     <span>{t('mandiRefPrice', 'Mandi Reference')}:</span>
-                    <span className="font-mono">₹{crop.marketReferencePrice.toLocaleString()}/Qtl</span>
+                    <span className="font-mono">
+                      ₹{(crop.marketReferencePrice || Math.round((crop.pricePerUnit || 2000) * 0.95)).toLocaleString()}/Qtl
+                    </span>
                   </div>
                 </div>
 
@@ -607,12 +613,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </span>
                   <button
                     onClick={() => {
-                      switchRole('buyer');
-                      setCurrentView('marketplace');
+                      if (onSelectProcure) {
+                        onSelectProcure(crop);
+                      } else {
+                        switchRole('buyer');
+                        setCurrentView('marketplace');
+                      }
                     }}
-                    className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-lg transition-colors text-[11px] shadow-xs cursor-pointer"
+                    className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-lg transition-all text-[11px] shadow-xs cursor-pointer flex items-center gap-1.5 hover:shadow-md"
                   >
-                    {t('procureCrop', 'Procure Crop')}
+                    <ShoppingCart className="w-3.5 h-3.5 text-emerald-200" />
+                    <span>{t('procureCrop', 'Procure Crop')}</span>
                   </button>
                 </div>
               </div>

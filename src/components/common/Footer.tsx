@@ -42,7 +42,7 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Platform Links */}
           <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-100 mb-4">
+            <h4 className="text-xs font-semibold tracking-wide text-slate-100 mb-3">
               {t('platformModules', 'Platform Modules')}
             </h4>
             <ul className="space-y-2.5 text-xs text-slate-400">
@@ -71,7 +71,7 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* User Portals */}
           <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-100 mb-4">
+            <h4 className="text-xs font-semibold tracking-wide text-slate-100 mb-3">
               {t('directRoleAccess', 'Direct Role Access')}
             </h4>
             <ul className="space-y-2.5 text-xs text-slate-400">
@@ -95,7 +95,7 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Farmer Helpline & Community */}
           <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-100 mb-4">
+            <h4 className="text-xs font-semibold tracking-wide text-slate-100 mb-3">
               {t('kisanHelpline', 'Kisan Support Helpline')}
             </h4>
             <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800 space-y-2 text-xs">
@@ -103,7 +103,7 @@ export const Footer: React.FC<FooterProps> = ({
                 <PhoneCall className="w-4 h-4" />
                 <span>1800-180-1551 ({t('tollFree', 'Toll Free')})</span>
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs text-slate-400">
                 {t('kisanCallCenterDesc', 'National Kisan Call Center (24x7 Multi-lingual Agricultural Advisory).')}
               </p>
               <button

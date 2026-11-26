@@ -82,12 +82,13 @@ CREATE POLICY "Allow public insert" ON appointments FOR INSERT WITH CHECK (true)
   };
 
   const filteredAppointments = appointments.filter((appt) => {
+    const q = (searchTerm || '').toLowerCase();
     const matchesSearch =
-      appt.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      appt.phone.includes(searchTerm) ||
-      (appt.reference_number && appt.reference_number.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (appt.crop_type && appt.crop_type.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (appt.district && appt.district.toLowerCase().includes(searchTerm.toLowerCase()));
+      (appt.name || '').toLowerCase().includes(q) ||
+      (appt.phone || '').includes(searchTerm) ||
+      (appt.reference_number && appt.reference_number.toLowerCase().includes(q)) ||
+      (appt.crop_type && appt.crop_type.toLowerCase().includes(q)) ||
+      (appt.district && appt.district.toLowerCase().includes(q));
 
     const matchesStatus = statusFilter === 'All' || appt.status === statusFilter;
     const matchesType = typeFilter === 'All' || appt.appointment_type === typeFilter;
@@ -95,12 +96,13 @@ CREATE POLICY "Allow public insert" ON appointments FOR INSERT WITH CHECK (true)
     return matchesSearch && matchesStatus && matchesType;
   });
 
-  const getIconForType = (type: string) => {
-    if (type.includes('Soil')) return FlaskConical;
-    if (type.includes('Quality')) return Award;
-    if (type.includes('Buyer')) return Building2;
-    if (type.includes('Warehouse')) return Warehouse;
-    if (type.includes('Insurance')) return ShieldCheck;
+  const getIconForType = (type?: string) => {
+    const t = type || '';
+    if (t.includes('Soil')) return FlaskConical;
+    if (t.includes('Quality')) return Award;
+    if (t.includes('Buyer')) return Building2;
+    if (t.includes('Warehouse')) return Warehouse;
+    if (t.includes('Insurance')) return ShieldCheck;
     return Sprout;
   };
 

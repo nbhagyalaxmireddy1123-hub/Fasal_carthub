@@ -20,8 +20,13 @@ import { LogisticsWeatherView } from './components/logistics/LogisticsWeatherVie
 import { ReviewsView } from './components/reviews/ReviewsView';
 import { AppointmentsView } from './components/appointments/AppointmentsView';
 import { AppointmentBookingModal } from './components/appointments/AppointmentBookingModal';
+import { ProcureModal } from './components/marketplace/ProcureModal';
 import { fetchAppointmentsFromSupabase } from './lib/supabase';
 import { ProduceListing, CropDemand, Order, SupplyDemandMatch, MarketplaceReview, UserRole, AppointmentBooking } from './types';
+import { produceService } from './services/produceService';
+import { demandService } from './services/demandService';
+import { orderService } from './services/orderService';
+import { matchingService } from './services/matchingService';
 import {
   INITIAL_PRODUCE,
   INITIAL_DEMANDS,
@@ -120,6 +125,8 @@ const MainAppContent: React.FC = () => {
   const [appointmentModalType, setAppointmentModalType] = useState<string>('Agri-Expert Consultation');
   const [appointmentModalCrop, setAppointmentModalCrop] = useState<string>('');
 
+  const [procureModalProduce, setProcureModalProduce] = useState<ProduceListing | null>(null);
+
   const loadAppointments = async () => {
     setAppointmentsLoading(true);
     try {
@@ -146,45 +153,49 @@ const MainAppContent: React.FC = () => {
     }
   };
 
-  // Fetch initial data from server if available
+  // Fetch initial data from Supabase & API services
   useEffect(() => {
-    loadAppointments();
+    async function loadInitialData() {
+      loadAppointments();
 
-    fetch('/api/produce')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) setProduceListings(data);
-      })
-      .catch((e) => console.warn('Using local produce dataset', e));
+      try {
+        const [pData, dData, oData] = await Promise.all([
+          produceService.getProduceListings(),
+          demandService.getDemands(),
+          orderService.getOrders(user?.id, role),
+        ]);
 
-    fetch('/api/demands')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) setDemands(data);
-      })
-      .catch((e) => console.warn('Using local demand dataset', e));
+        if (pData && pData.length > 0) setProduceListings(pData);
+        if (dData && dData.length > 0) setDemands(dData);
+        if (oData && oData.length > 0) setOrders(oData);
 
-    fetch('/api/orders')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) setOrders(data);
-      })
-      .catch((e) => console.warn('Using local orders dataset', e));
+        const calculatedMatches = matchingService.generateDeterministicMatches(
+          dData && dData.length > 0 ? dData : INITIAL_DEMANDS,
+          pData && pData.length > 0 ? pData : INITIAL_PRODUCE
+        );
+        setMatches(calculatedMatches);
+      } catch (e) {
+        console.warn('Initial data load exception:', e);
+      }
 
-    fetch('/api/matches')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (Array.isArray(data)) setMatches(data);
-      })
-      .catch((e) => console.warn('Using local matches computation', e));
+      fetch('/api/reviews')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (Array.isArray(data) && data.length > 0) setReviews(data);
+          else if (data && Array.isArray(data.reviews) && data.reviews.length > 0) setReviews(data.reviews);
+        })
+        .catch((e) => console.warn('Using local reviews dataset', e));
+    }
 
-    fetch('/api/reviews')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) setReviews(data);
-      })
-      .catch((e) => console.warn('Using local reviews dataset', e));
-  }, []);
+    loadInitialData();
+  }, [user?.id, role]);
+
+  // When user logs out while on dashboard, automatically return to home/landing view
+  useEffect(() => {
+    if (!isLoggedIn && currentView === 'dashboard') {
+      setCurrentView('landing');
+    }
+  }, [isLoggedIn, currentView]);
 
   const openAuthModal = (mode: 'login' | 'register', defaultRole: UserRole = 'farmer') => {
     setAuthModalMode(mode);
@@ -205,114 +216,127 @@ const MainAppContent: React.FC = () => {
 
   const handleCreateProduce = async (produceData: Partial<ProduceListing>) => {
     try {
-      const res = await fetch('/api/produce', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(produceData),
+      const res = await produceService.createProduce({
+        ...produceData,
+        cropName: produceData.cropName || 'Fresh Harvest Crop',
+        sellerId: user?.id || 'usr_farmer_1',
+        sellerName: user?.name || 'Ramesh Patil',
+        sellerRole: role === 'fpo' ? 'fpo' : 'farmer',
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.produce) {
-          setProduceListings((prev) => [data.produce, ...prev]);
-          return;
-        }
+
+      if (res.success && res.data) {
+        setProduceListings((prev) => [res.data!, ...prev]);
+        const updatedMatches = matchingService.generateDeterministicMatches(demands, [res.data!, ...produceListings]);
+        setMatches(updatedMatches);
+        return;
       }
     } catch (err) {
-      console.warn('Fallback save produce', err);
+      console.warn('Produce creation notice:', err);
     }
-
-    const localNew: ProduceListing = {
-      id: `prod_${Date.now()}`,
-      sellerId: user?.id || 'farmer_1',
-      sellerName: user?.name || 'Ramesh Patil',
-      sellerRole: 'farmer',
-      cropName: produceData.cropName || 'Fresh Harvest Crop',
-      cropCategory: produceData.cropCategory || 'Vegetables',
-      variety: produceData.variety || 'Standard Variety',
-      quantityAvailable: produceData.quantityAvailable || 50,
-      minOrderQuantity: produceData.minOrderQuantity || 5,
-      unit: 'Quintal',
-      pricePerUnit: produceData.pricePerUnit || 2000,
-      marketReferencePrice: Math.round((produceData.pricePerUnit || 2000) * 0.92),
-      qualityGrade: produceData.qualityGrade || 'Grade A (Export/Premium)',
-      moistureContentPercent: produceData.moistureContentPercent || 12,
-      organicCertified: produceData.organicCertified || false,
-      harvestDate: produceData.harvestDate || new Date().toISOString().split('T')[0],
-      availableUntil: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
-      location: produceData.location || {
-        district: 'Nashik',
-        state: 'Maharashtra',
-        pincode: '422001',
-        mandiNearby: 'Lasalgaon APMC',
-      },
-      imageUrl: produceData.imageUrl || 'https://images.unsplash.com/photo-1618512496248-a07fe83aa8cb?auto=format&fit=crop&w=800&q=80',
-      description: produceData.description || 'Direct listing on FasalCart.',
-      status: 'Available',
-      createdAt: new Date().toISOString().split('T')[0],
-    };
-    setProduceListings((prev) => [localNew, ...prev]);
   };
 
   const handleCreateDemand = async (demandData: Partial<CropDemand>) => {
     try {
-      const res = await fetch('/api/demands', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(demandData),
+      const res = await demandService.createDemand({
+        ...demandData,
+        cropName: demandData.cropName || 'Fresh Harvest Crop',
+        buyerId: user?.id || 'usr_buyer_1',
+        buyerName: user?.name || 'Institutional Buyer',
+        buyerCompany: user?.companyName || 'Agrilogix Sourcing Ltd.',
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.demand) {
-          setDemands((prev) => [data.demand, ...prev]);
-          return;
-        }
+
+      if (res.success && res.data) {
+        setDemands((prev) => [res.data!, ...prev]);
+        const updatedMatches = matchingService.generateDeterministicMatches([res.data!, ...demands], produceListings);
+        setMatches(updatedMatches);
+        return;
       }
     } catch (err) {
-      console.warn('Fallback save demand', err);
+      console.warn('Demand creation notice:', err);
+    }
+  };
+
+  const handleOpenProcureModal = (produce: ProduceListing) => {
+    setProcureModalProduce(produce);
+  };
+
+  const handleConfirmProcureOrder = async (
+    produceId: string,
+    quantity: number,
+    deliveryDetails: {
+      address: string;
+      city: string;
+      state: string;
+      pincode: string;
+      dispatchDate: string;
+      logisticsType: 'fasalcart_coldchain' | 'buyer_pickup';
+      paymentMethod: 'fasalpay_escrow' | 'rtgs_neft' | 'upi_netbanking';
+    }
+  ): Promise<Order | void> => {
+    const produce = produceListings.find((p) => p.id === produceId) || procureModalProduce;
+    if (!produce) return;
+
+    try {
+      const res = await orderService.createOrder({
+        produceListing: produce,
+        buyerId: user?.id || 'usr_buyer_1',
+        buyerName: user?.name || 'Verified Sourcing Buyer',
+        buyerLocation: `${deliveryDetails.city}, ${deliveryDetails.state}`,
+        quantity,
+        pricePerUnit: produce.pricePerUnit,
+        deliveryLocation: {
+          address: deliveryDetails.address,
+          cityOrDistrict: deliveryDetails.city,
+          state: deliveryDetails.state,
+          pincode: deliveryDetails.pincode,
+        },
+      });
+
+      if (res.success && res.order) {
+        setOrders((prev) => [res.order!, ...prev]);
+        setProduceListings((prev) =>
+          prev.map((p) =>
+            p.id === produceId ? { ...p, quantityAvailable: Math.max(0, p.quantityAvailable - quantity) } : p
+          )
+        );
+        return res.order;
+      }
+    } catch (err) {
+      console.warn('Order placement notice:', err);
     }
   };
 
   const handlePlaceOrder = async (produceId: string, quantity: number) => {
+    const produce = produceListings.find((p) => p.id === produceId);
+    if (!produce) return;
+
     try {
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          produceId,
-          quantity,
-          buyerId: user?.id,
-          buyerName: user?.name,
-          buyerCompany: user?.companyName,
-          buyerLocation: `${user?.location?.district || 'Nashik'}, ${user?.location?.state || 'Maharashtra'}`,
-        }),
+      const res = await orderService.createOrder({
+        produceListing: produce,
+        buyerId: user?.id || 'usr_buyer_1',
+        buyerName: user?.name || 'Institutional Buyer',
+        buyerLocation: `${user?.location?.district || 'Nashik'}, ${user?.location?.state || 'Maharashtra'}`,
+        quantity,
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.order) {
-          setOrders((prev) => [data.order, ...prev]);
-        }
+
+      if (res.success && res.order) {
+        setOrders((prev) => [res.order!, ...prev]);
+        setProduceListings((prev) =>
+          prev.map((p) =>
+            p.id === produceId ? { ...p, quantityAvailable: Math.max(0, p.quantityAvailable - quantity) } : p
+          )
+        );
       }
     } catch (err) {
-      console.warn('Fallback place order', err);
+      console.warn('Place order notice:', err);
     }
   };
 
   const handleUpdateOrderStatus = async (orderId: string, status: any, note?: string) => {
     try {
-      const res = await fetch(`/api/orders/${orderId}/status`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status, note }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.order) {
-          setOrders((prev) => prev.map((o) => (o.id === orderId ? data.order : o)));
-          return;
-        }
-      }
+      await orderService.updateOrderStatus(orderId, status);
     } catch (err) {
-      console.warn('Fallback update status', err);
+      console.warn('Update order status notice:', err);
     }
     setOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, status } : o))
@@ -354,6 +378,7 @@ const MainAppContent: React.FC = () => {
         currentView={currentView}
         setCurrentView={navigateToView}
         openAuthModal={openAuthModal}
+        openAdminAuthModal={() => setAdminAuthModalOpen(true)}
         openReviewModal={() => openReviewModal()}
         openProfileModal={() => setProfileModalOpen(true)}
       />
@@ -376,7 +401,9 @@ const MainAppContent: React.FC = () => {
             reviews={reviews}
             setCurrentView={navigateToView}
             openAuthModal={openAuthModal}
+            openAdminAuthModal={() => setAdminAuthModalOpen(true)}
             openReviewModal={() => openReviewModal()}
+            onSelectProcure={handleOpenProcureModal}
           />
         )}
 
@@ -386,6 +413,7 @@ const MainAppContent: React.FC = () => {
             onPlaceOrder={handlePlaceOrder}
             openReviewModal={openReviewModal}
             openAuthModal={openAuthModal}
+            onSelectProcure={handleOpenProcureModal}
           />
         )}
 
@@ -444,6 +472,7 @@ const MainAppContent: React.FC = () => {
                 onPlaceOrder={handlePlaceOrder}
                 openReviewModal={openReviewModal}
                 setCurrentView={navigateToView}
+                onSelectProcure={handleOpenProcureModal}
               />
             )}
 
@@ -464,6 +493,25 @@ const MainAppContent: React.FC = () => {
 
       {/* KrishiMitra AI Agricultural Advisor Widget */}
       <KrishiMitraChat />
+
+      {/* Procure Produce Escrow Modal */}
+      {procureModalProduce && (
+        <ProcureModal
+          produce={procureModalProduce}
+          isOpen={Boolean(procureModalProduce)}
+          onClose={() => setProcureModalProduce(null)}
+          onConfirmOrder={handleConfirmProcureOrder}
+          user={user}
+          onNavigateToView={(targetView) => {
+            if (targetView === 'buyer') {
+              switchRole('buyer');
+              navigateToView('dashboard');
+            } else {
+              navigateToView(targetView);
+            }
+          }}
+        />
+      )}
 
       {/* Review Modal */}
       <ReviewModal

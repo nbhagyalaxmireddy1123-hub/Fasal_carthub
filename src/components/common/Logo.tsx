@@ -69,7 +69,7 @@ export const Logo: React.FC<LogoProps> = ({ className = '', size = 'md', showTag
           <span className="text-amber-500">Cart</span>
         </div>
         {showTagline && (
-          <div className={`font-semibold tracking-wider text-stone-500 uppercase flex items-center gap-1 ${sizeClasses.tagline}`}>
+          <div className={`font-medium tracking-normal text-slate-500 flex items-center gap-1 ${sizeClasses.tagline}`}>
             <span>From Farm to Family</span>
           </div>
         )}

@@ -1,0 +1,46 @@
+[
+  {
+    "_id": "prd_1",
+    "farmerId": "usr_1",
+    "farmerName": "Ramesh Patil",
+    "cropName": "Nashik Red Onion",
+    "cropCategory": "Vegetables",
+    "variety": "Garwa Special",
+    "quantity": 250,
+    "availableQuantity": 250,
+    "unit": "Quintals",
+    "quality": "Grade A (45-55mm Export Quality)",
+    "pricePerUnit": 2450,
+    "location": {
+      "villageOrCity": "Pimpalgaon Baswant",
+      "district": "Nashik",
+      "state": "Maharashtra",
+      "pincode": "422209"
+    },
+    "harvestDate": { "$date": "2026-09-10T00:00:00.000Z" },
+    "status": "AVAILABLE",
+    "createdAt": { "$date": "2026-09-15T00:00:00.000Z" }
+  },
+  {
+    "_id": "prd_2",
+    "farmerId": "usr_1",
+    "farmerName": "Ramesh Patil",
+    "cropName": "Soybean Yellow",
+    "cropCategory": "Oilseeds",
+    "variety": "JS-335",
+    "quantity": 180,
+    "availableQuantity": 180,
+    "unit": "Quintals",
+    "quality": "Grade A (Moisture < 10%)",
+    "pricePerUnit": 4680,
+    "location": {
+      "villageOrCity": "Pimpalgaon Baswant",
+      "district": "Nashik",
+      "state": "Maharashtra",
+      "pincode": "422209"
+    },
+    "harvestDate": { "$date": "2026-09-01T00:00:00.000Z" },
+    "status": "AVAILABLE",
+    "createdAt": { "$date": "2026-09-16T00:00:00.000Z" }
+  }
+]

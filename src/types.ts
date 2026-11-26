@@ -95,6 +95,7 @@ export interface CropDemand {
   cropCategory: CropCategory;
   varietyPreferred?: string;
   quantityRequired: number; // in Quintals
+  unit?: 'Quintal' | 'Metric Ton' | 'Kg' | 'Crate';
   targetPricePerUnit: number; // in INR per Quintal
   qualityGradeRequired: QualityGrade;
   maxMoisturePercent?: number;
@@ -267,3 +268,199 @@ export interface ChatMessage {
   timestamp: string;
   suggestions?: string[];
 }
+
+export interface MemberFarmer {
+  id: string;
+  _id?: string;
+  fpoId?: string;
+  name: string;
+  village: string;
+  district?: string;
+  state?: string;
+  phone: string;
+  landAcres: number;
+  khasraNo: string;
+  crops: string;
+  aggregatedQtyQtl: number;
+  lastDepositDate: string;
+  siloChamber: string;
+  payoutStatus: 'Paid' | 'Processing' | 'Pending Sale';
+  payoutAmount?: number;
+  kycVerified: boolean;
+  bankAccount?: {
+    accountNumber?: string;
+    ifscCode?: string;
+    bankName?: string;
+    upiId?: string;
+  };
+}
+
+export interface SiloInventory {
+  id: string;
+  _id?: string;
+  fpoId?: string;
+  name: string;
+  type: 'Cold Silo' | 'Grain Aerated Silo' | 'Ventilated Shed' | 'Grading Station';
+  crop: string;
+  variety: string;
+  currentOccupancyMT: number;
+  totalCapacityMT: number;
+  temperatureC: number;
+  humidityPercent: number;
+  qualityGrade: QualityGrade;
+  moisturePercent: number;
+  status: 'Optimal' | 'Ready for Dispatch' | 'Inspection Due';
+  batchNumber?: string;
+  lastInspectionDate?: string | Date;
+}
+
+export interface VerificationRequestItem {
+  id: string;
+  _id?: string;
+  userId: string;
+  userName: string;
+  userRole: 'farmer' | 'fpo' | 'buyer' | 'FARMER' | 'FPO' | 'BUYER';
+  entityName?: string;
+  documentType: string;
+  documentNumber: string;
+  documentUrl?: string;
+  location?: {
+    villageOrCity?: string;
+    district?: string;
+    state?: string;
+    pincode?: string;
+  };
+  details?: Record<string, any>;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'Pending' | 'Approved' | 'Rejected';
+  notes?: string;
+  submittedAt: string | Date;
+  reviewedAt?: string | Date;
+  reviewedBy?: string;
+}
+
+export interface QualityAlertItem {
+  id: string;
+  _id?: string;
+  sourceType: 'PRODUCE' | 'SILO_INVENTORY' | 'ORDER_LOGISTICS' | 'Produce' | 'Silo' | 'Logistics';
+  referenceId: string;
+  cropName: string;
+  variety?: string;
+  alertType: string;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | 'Low' | 'Medium' | 'High' | 'Critical';
+  location: string;
+  reportedBy: string;
+  message: string;
+  actionRequired: string;
+  parameters?: {
+    temperatureC?: number;
+    humidityPercent?: number;
+    moisturePercent?: number;
+    gradeDetected?: string;
+    expectedGrade?: string;
+  };
+  status: 'ACTIVE' | 'INVESTIGATING' | 'RESOLVED' | 'Active' | 'Investigating' | 'Resolved';
+  resolutionNotes?: string;
+  createdAt: string | Date;
+  resolvedAt?: string | Date;
+}
+
+export interface DelayedDeliveryItem {
+  id: string;
+  _id?: string;
+  orderId: string;
+  pickupLocation?: {
+    villageOrCity?: string;
+    district?: string;
+    state?: string;
+    pincode?: string;
+  };
+  deliveryLocation?: {
+    villageOrCity?: string;
+    district?: string;
+    state?: string;
+    pincode?: string;
+  };
+  driverName?: string;
+  driverContact?: string;
+  vehicleNumber?: string;
+  vehicleType?: string;
+  status: string;
+  currentLocation?: string;
+  delayReason?: string;
+  estimatedDelivery?: string | Date;
+  route?: {
+    origin?: string;
+    destination?: string;
+    totalDistanceKm?: number;
+    weatherRiskLevel?: string;
+    temperatureC?: number;
+    humidityPercent?: number;
+  };
+  createdAt?: string | Date;
+}
+
+export interface AdminPlatformStats {
+  totalUsers: number;
+  totalFarmers: number;
+  totalFPOs: number;
+  totalBuyers: number;
+  breakdown?: {
+    farmers: number;
+    fpos: number;
+    buyers: number;
+    admins: number;
+  };
+  inventory?: {
+    totalListings: number;
+    siloStorageFacilities: number;
+    totalInventoryQuintals: number;
+    totalInventoryTonnes: number;
+  };
+  totalInventoryQuintals?: number;
+  orders?: {
+    totalCount: number;
+    activeCount: number;
+    grossMerchandiseValueINR: number;
+    farmerPayoutsINR: number;
+    middlemenCommissionEliminatedINR: number;
+  };
+  activeOrdersCount?: number;
+  totalTransactionValueINR?: number;
+  deliveries?: {
+    totalCount: number;
+    activeCount: number;
+    delayedCount: number;
+  };
+  activeDeliveriesCount?: number;
+  delayedDeliveriesCount?: number;
+  demands?: {
+    totalCount: number;
+    openCount: number;
+    unmatchedCount: number;
+  };
+  openDemandsCount?: number;
+  unmatchedDemandsCount?: number;
+  verificationRequests?: {
+    totalCount: number;
+    pendingCount: number;
+  };
+  pendingFPOVerifications?: number;
+  qualityAlerts?: {
+    totalCount: number;
+    activeCount: number;
+  };
+  qualityAlertsCount?: number;
+  economicImpact?: {
+    middlemenCommissionEliminatedINR: number;
+    averageFarmerIncomeIncrementPercent: number;
+    qualityAssurancePassRatePercent: number;
+    onTimeDeliveryRatePercent: number;
+  };
+  systemStatus?: {
+    serverHealth: string;
+    database: string;
+    matchingEngine: string;
+    escrowEngine: string;
+  };
+}
+

@@ -1,40 +1,29 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Building2,
   Users,
   Warehouse,
   TrendingUp,
-  TrendingDown,
   Brain,
   Layers,
   Sparkles,
   Package,
   Truck,
-  ArrowRight,
   ShieldCheck,
   CheckCircle2,
   AlertTriangle,
   Plus,
-  BarChart3,
-  Filter,
   Search,
   Download,
-  FileText,
   ChevronRight,
   RefreshCw,
   Thermometer,
   Droplets,
-  Calendar,
   DollarSign,
-  Eye,
-  Send,
-  Check,
   X,
-  MapPin,
-  Phone,
-  Award,
-  Scale,
-  AlertCircle,
+  Edit2,
+  Trash2,
+  Check,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -46,8 +35,14 @@ import {
   DemandForecastData,
   QualityGrade,
   CropCategory,
+  MemberFarmer,
+  SiloInventory,
 } from '../../types';
 import { INITIAL_FORECASTS } from '../../data/mockData';
+import { fpoService } from '../../services/fpoService';
+import { produceService } from '../../services/produceService';
+import { demandService } from '../../services/demandService';
+import { orderService } from '../../services/orderService';
 
 const sanitizeLettersOnly = (val: string) => val.replace(/[^a-zA-Z\u0900-\u0D7F\s]/g, '');
 const sanitizeDigitsOnly = (val: string, maxLen?: number) => {
@@ -74,40 +69,10 @@ interface FPODashboardProps {
   setCurrentView: (view: string) => void;
 }
 
-interface MemberFarmer {
-  id: string;
-  name: string;
-  village: string;
-  phone: string;
-  landAcres: number;
-  khasraNo: string;
-  crops: string;
-  aggregatedQtyQtl: number;
-  lastDepositDate: string;
-  siloChamber: string;
-  payoutStatus: 'Paid' | 'Processing' | 'Pending Sale';
-  kycVerified: boolean;
-}
-
-interface SiloInventory {
-  id: string;
-  name: string;
-  type: 'Cold Silo' | 'Grain Aerated Silo' | 'Ventilated Shed' | 'Grading Station';
-  crop: string;
-  variety: string;
-  currentOccupancyMT: number;
-  totalCapacityMT: number;
-  temperatureC: number;
-  humidityPercent: number;
-  qualityGrade: QualityGrade;
-  moisturePercent: number;
-  status: 'Optimal' | 'Ready for Dispatch' | 'Inspection Due';
-}
-
 export const FPODashboard: React.FC<FPODashboardProps> = ({
-  produceListings,
-  orders,
-  demands,
+  produceListings: initialProduceListings,
+  orders: initialOrders,
+  demands: initialDemands,
   matches = [],
   onCreateProduce,
   onUpdateOrderStatus,
@@ -119,159 +84,69 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
 
   // Active sub-navigation tabs
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'members' | 'inventory' | 'create_lot' | 'institutional' | 'forecast' | 'payouts'
+    'overview' | 'members' | 'inventory' | 'produce_lots' | 'create_lot' | 'institutional' | 'orders' | 'forecast' | 'payouts'
   >('overview');
+
+  // Loading & sync indicators
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [notificationMsg, setNotificationMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Core Data States
+  const [memberFarmers, setMemberFarmers] = useState<MemberFarmer[]>([]);
+  const [silos, setSilos] = useState<SiloInventory[]>([]);
+  const [fpoProduce, setFpoProduce] = useState<ProduceListing[]>(initialProduceListings);
+  const [demandList, setDemandList] = useState<CropDemand[]>(initialDemands);
+  const [orderList, setOrderList] = useState<Order[]>(initialOrders);
+  const [fpoStats, setFpoStats] = useState({
+    membersCount: 5,
+    totalAggregatedMT: 1500,
+    totalCapacityMT: 2200,
+    occupancyRate: '68.2',
+    totalDisbursedINR: 741000,
+    escrowPendingINR: 1752750,
+    activeDealsCount: 3,
+    realizationLiftPercent: 24.2,
+  });
 
   // Forecast state
   const [forecasts] = useState<DemandForecastData[]>(INITIAL_FORECASTS);
   const [selectedForecastCrop, setSelectedForecastCrop] = useState<string>('Onion');
 
-  // Member Farmers State
-  const [memberFarmers, setMemberFarmers] = useState<MemberFarmer[]>([
-    {
-      id: 'mf_1',
-      name: 'Ramesh Patil',
-      village: 'Pimpalgaon Baswant',
-      phone: '+91 98230 45678',
-      landAcres: 8.5,
-      khasraNo: 'KH-142/8B',
-      crops: 'Onion, Grapes',
-      aggregatedQtyQtl: 150,
-      lastDepositDate: '2026-08-25',
-      siloChamber: 'Silo Chamber 2 (Nashik Red)',
-      payoutStatus: 'Paid',
-      kycVerified: true,
-    },
-    {
-      id: 'mf_2',
-      name: 'Babanrao Kadam',
-      village: 'Dindori',
-      phone: '+91 98231 12345',
-      landAcres: 12.0,
-      khasraNo: 'KH-89/1A',
-      crops: 'Tomato, Wheat',
-      aggregatedQtyQtl: 280,
-      lastDepositDate: '2026-08-28',
-      siloChamber: 'Cold Chamber 1 (Polyhouse)',
-      payoutStatus: 'Processing',
-      kycVerified: true,
-    },
-    {
-      id: 'mf_3',
-      name: 'Shantabai Shinde',
-      village: 'Ozar',
-      phone: '+91 98232 99887',
-      landAcres: 5.5,
-      khasraNo: 'KH-312/4',
-      crops: 'Sharbati Wheat',
-      aggregatedQtyQtl: 110,
-      lastDepositDate: '2026-08-20',
-      siloChamber: 'Silo Chamber 1 (C-306 Sharbati)',
-      payoutStatus: 'Paid',
-      kycVerified: true,
-    },
-    {
-      id: 'mf_4',
-      name: 'Dnyaneshwar More',
-      village: 'Niphad',
-      phone: '+91 98233 44556',
-      landAcres: 7.2,
-      khasraNo: 'KH-201/3C',
-      crops: 'Paddy Basmati, Onion',
-      aggregatedQtyQtl: 195,
-      lastDepositDate: '2026-08-29',
-      siloChamber: 'Silo Chamber 3 (Aerated Grain)',
-      payoutStatus: 'Pending Sale',
-      kycVerified: true,
-    },
-    {
-      id: 'mf_5',
-      name: 'Kailas Jadhav',
-      village: 'Satana',
-      phone: '+91 98234 77889',
-      landAcres: 6.0,
-      khasraNo: 'KH-104/2',
-      crops: 'Pomegranate, Tomato',
-      aggregatedQtyQtl: 140,
-      lastDepositDate: '2026-08-30',
-      siloChamber: 'Cold Chamber 2',
-      payoutStatus: 'Processing',
-      kycVerified: true,
-    },
-  ]);
-
-  // Search & Filter for Members
+  // Member Farmers Management States
   const [memberSearch, setMemberSearch] = useState('');
+  const [memberPayoutFilter, setMemberPayoutFilter] = useState<string>('All');
   const [isAddMemberOpen, setIsAddMemberOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState<MemberFarmer | null>(null);
   const [newMember, setNewMember] = useState({
     name: '',
     village: '',
+    district: 'Nashik',
+    state: 'Maharashtra',
     phone: '',
     landAcres: '',
     khasraNo: '',
     crops: '',
     initialDepositQtl: '',
+    siloChamber: 'Silo Chamber 1',
   });
 
-  // Silo & Warehouse Inventory State
-  const [silos, setSilos] = useState<SiloInventory[]>([
-    {
-      id: 'silo_1',
-      name: 'Silo Chamber 1',
-      type: 'Grain Aerated Silo',
-      crop: 'Sharbati Premium Wheat',
-      variety: 'C-306 Golden Amber',
-      currentOccupancyMT: 420,
-      totalCapacityMT: 600,
-      temperatureC: 22.4,
-      humidityPercent: 54,
-      qualityGrade: 'Grade A (Export/Premium)',
-      moisturePercent: 9.8,
-      status: 'Optimal',
-    },
-    {
-      id: 'silo_2',
-      name: 'Silo Chamber 2',
-      type: 'Ventilated Shed',
-      crop: 'Nashik Late Kharif Onion',
-      variety: 'Garwa Red (55mm+)',
-      currentOccupancyMT: 580,
-      totalCapacityMT: 800,
-      temperatureC: 26.1,
-      humidityPercent: 62,
-      qualityGrade: 'Grade A (Export/Premium)',
-      moisturePercent: 11.2,
-      status: 'Ready for Dispatch',
-    },
-    {
-      id: 'silo_3',
-      name: 'Cold Storage Room A',
-      type: 'Cold Silo',
-      crop: 'Polyhouse Hybrid Tomato',
-      variety: 'Abhinav 1057',
-      currentOccupancyMT: 190,
-      totalCapacityMT: 300,
-      temperatureC: 11.8,
-      humidityPercent: 88,
-      qualityGrade: 'Grade A (Export/Premium)',
-      moisturePercent: 91.0,
-      status: 'Optimal',
-    },
-    {
-      id: 'silo_4',
-      name: 'Silo Chamber 3',
-      type: 'Grain Aerated Silo',
-      crop: 'Basmati Paddy / Rice',
-      variety: 'Pusa 1121 Extra Long',
-      currentOccupancyMT: 310,
-      totalCapacityMT: 500,
-      temperatureC: 23.0,
-      humidityPercent: 56,
-      qualityGrade: 'Grade A (Export/Premium)',
-      moisturePercent: 12.0,
-      status: 'Inspection Due',
-    },
-  ]);
+  // Silo & Warehouse Inventory States
+  const [isAddSiloOpen, setIsAddSiloOpen] = useState(false);
+  const [editingSilo, setEditingSilo] = useState<SiloInventory | null>(null);
+  const [newSilo, setNewSilo] = useState({
+    name: '',
+    type: 'Grain Aerated Silo' as SiloInventory['type'],
+    crop: '',
+    variety: '',
+    currentOccupancyMT: '',
+    totalCapacityMT: '',
+    temperatureC: '22.0',
+    humidityPercent: '55',
+    qualityGrade: 'Grade A (Export/Premium)' as QualityGrade,
+    moisturePercent: '10.0',
+    status: 'Optimal' as SiloInventory['status'],
+  });
 
   // Create Collective Lot Form State
   const [lotForm, setLotForm] = useState({
@@ -285,68 +160,309 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
     moistureContentPercent: 9.5,
     organicCertified: true,
     mandiNearby: 'Lasalgaon APMC',
-    description: 'Bulk pooled harvest directly aggregated from 42 verified smallholder member farmers of Sahyadri FPO.',
+    description: 'Bulk pooled harvest directly aggregated from verified smallholder member farmers of FPO.',
     imageUrl: 'https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&w=800&q=80',
   });
   const [isPublishingLot, setIsPublishingLot] = useState(false);
   const [publishSuccess, setPublishSuccess] = useState(false);
 
-  // Institutional Bidding State
+  // Edit Produce Modal
+  const [editingProduce, setEditingProduce] = useState<ProduceListing | null>(null);
+
+  // Logistics & Order Dispatch Modal State
+  const [dispatchOrderModal, setDispatchOrderModal] = useState<Order | null>(null);
+  const [dispatchForm, setDispatchForm] = useState({
+    status: 'In Transit' as any,
+    vehicleNumber: 'MH-15-EG-8821',
+    driverName: 'Santosh Shinde',
+    driverPhone: '+91 98224 55110',
+  });
+
+  // Allocated Demands State
   const [allocatedDemands, setAllocatedDemands] = useState<string[]>([]);
-  const [allocationNotice, setAllocationNotice] = useState<string | null>(null);
+
+  // Load Data from MongoDB backend
+  const loadFPOData = async () => {
+    setIsRefreshing(true);
+    try {
+      const fpoId = user?.id || 'fpo_1';
+      const [membersData, inventoryData, statsData, pListings, dListings, oListings] = await Promise.all([
+        fpoService.getMembers(fpoId),
+        fpoService.getInventory(fpoId),
+        fpoService.getStats(fpoId),
+        produceService.getProduceListings(),
+        demandService.getDemands(),
+        orderService.getOrders(fpoId, 'fpo'),
+      ]);
+
+      if (membersData && membersData.length > 0) setMemberFarmers(membersData);
+      if (inventoryData && inventoryData.length > 0) setSilos(inventoryData);
+      if (statsData) setFpoStats(statsData);
+      if (pListings && pListings.length > 0) setFpoProduce(pListings);
+      if (dListings && dListings.length > 0) setDemandList(dListings);
+      if (oListings && oListings.length > 0) setOrderList(oListings);
+    } catch (err) {
+      console.warn('Error loading FPO MongoDB data:', err);
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    loadFPOData();
+  }, [user?.id]);
+
+  // Sync initial props
+  useEffect(() => {
+    if (initialProduceListings.length > 0) setFpoProduce(initialProduceListings);
+  }, [initialProduceListings]);
+
+  useEffect(() => {
+    if (initialDemands.length > 0) setDemandList(initialDemands);
+  }, [initialDemands]);
+
+  useEffect(() => {
+    if (initialOrders.length > 0) setOrderList(initialOrders);
+  }, [initialOrders]);
+
+  const showToast = (text: string, type: 'success' | 'error' = 'success') => {
+    setNotificationMsg({ type, text });
+    setTimeout(() => setNotificationMsg(null), 4500);
+  };
 
   // Active forecast lookup
   const activeForecast =
-    forecasts.find((f) => f.cropName.toLowerCase().includes(selectedForecastCrop.toLowerCase())) ||
+    forecasts.find((f) => (f.cropName || '').toLowerCase().includes((selectedForecastCrop || '').toLowerCase())) ||
     forecasts[0];
 
-  // Calculate Aggregated Metrics
-  const totalAggregatedMT = silos.reduce((acc, s) => acc + s.currentOccupancyMT, 0);
-  const totalCapacityMT = user?.warehouseCapacityMT || 3200;
-  const warehouseOccupancyRate = ((totalAggregatedMT / totalCapacityMT) * 100).toFixed(1);
-  const fpoOrders = orders.filter((o) => o.sellerRole === 'fpo' || o.sellerName.includes('Sahyadri'));
+  // Calculated Metrics
+  const totalAggregatedMT = silos.reduce((acc, s) => acc + (s.currentOccupancyMT || 0), 0);
+  const totalCapacityMT = silos.reduce((acc, s) => acc + (s.totalCapacityMT || 0), 0) || user?.warehouseCapacityMT || 3200;
+  const warehouseOccupancyRate = totalCapacityMT > 0 ? ((totalAggregatedMT / totalCapacityMT) * 100).toFixed(1) : '0';
 
-  // Handler to add member farmer
-  const handleAddMember = (e: React.FormEvent) => {
+  // FPO relevant orders
+  const fpoRelevantOrders = orderList.filter(
+    (o) =>
+      o.sellerRole === 'fpo' ||
+      o.sellerId === user?.id ||
+      (o.sellerName || '').toLowerCase().includes('fpo') ||
+      (o.sellerName || '').toLowerCase().includes('producer') ||
+      (o.sellerName || '').toLowerCase().includes('godavari') ||
+      (o.sellerName || '').toLowerCase().includes('sahyadri')
+  );
+
+  // FPO relevant produce
+  const fpoRelevantProduce = fpoProduce.filter(
+    (p) =>
+      p.sellerRole === 'fpo' ||
+      p.sellerId === user?.id ||
+      (p.sellerName || '').toLowerCase().includes('fpo') ||
+      (p.sellerName || '').toLowerCase().includes('producer') ||
+      (p.sellerName || '').toLowerCase().includes('godavari') ||
+      (p.sellerName || '').toLowerCase().includes('sahyadri')
+  );
+
+  // -------------------------------------------------------------
+  // MEMBER HANDLERS (Add, Edit, Update Status, KYC Toggle, Delete)
+  // -------------------------------------------------------------
+  const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMember.name || !newMember.village) return;
+    if (!newMember.name || !newMember.village) {
+      showToast('Please enter member farmer name and village', 'error');
+      return;
+    }
 
-    const newEntry: MemberFarmer = {
-      id: `mf_${Date.now()}`,
-      name: newMember.name,
-      village: newMember.village,
-      phone: newMember.phone || '+91 98000 00000',
-      landAcres: parseFloat(newMember.landAcres) || 4.5,
-      khasraNo: newMember.khasraNo || 'KH-NEW',
+    setIsLoading(true);
+    const deposit = parseFloat(newMember.initialDepositQtl) || 50;
+    const land = parseFloat(newMember.landAcres) || 4.5;
+    const payload: Partial<MemberFarmer> = {
+      fpoId: user?.id || 'fpo_1',
+      name: newMember.name.trim(),
+      village: newMember.village.trim(),
+      district: newMember.district || 'Nashik',
+      state: newMember.state || 'Maharashtra',
+      phone: newMember.phone || '+91 98230 45678',
+      landAcres: land,
+      khasraNo: newMember.khasraNo || 'KH-882/A',
       crops: newMember.crops || 'Wheat, Onion',
-      aggregatedQtyQtl: parseFloat(newMember.initialDepositQtl) || 50,
-      lastDepositDate: new Date().toISOString().split('T')[0],
-      siloChamber: 'Silo Chamber 1',
+      aggregatedQtyQtl: deposit,
+      siloChamber: newMember.siloChamber || 'Silo Chamber 1',
       payoutStatus: 'Pending Sale',
+      payoutAmount: Math.round(deposit * 2850 * 0.985),
       kycVerified: true,
     };
 
-    setMemberFarmers([newEntry, ...memberFarmers]);
+    const res = await fpoService.addMember(payload, user?.id || 'fpo_1');
+    setIsLoading(false);
+
+    if (res.success && res.data) {
+      setMemberFarmers([res.data, ...memberFarmers]);
+      showToast(`Member farmer ${res.data.name} onboarded successfully.`);
+    } else {
+      // Optimistic fallback
+      const localEntry: MemberFarmer = {
+        id: `mf_${Date.now()}`,
+        ...(payload as any),
+        lastDepositDate: new Date().toISOString().split('T')[0],
+      };
+      setMemberFarmers([localEntry, ...memberFarmers]);
+      showToast(`Member farmer ${localEntry.name} registered.`);
+    }
+
     setIsAddMemberOpen(false);
     setNewMember({
       name: '',
       village: '',
+      district: 'Nashik',
+      state: 'Maharashtra',
       phone: '',
       landAcres: '',
       khasraNo: '',
       crops: '',
       initialDepositQtl: '',
+      siloChamber: 'Silo Chamber 1',
     });
   };
 
-  // Handler to publish collective lot
+  const handleUpdateMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMember) return;
+
+    setIsLoading(true);
+    const res = await fpoService.updateMember(editingMember.id, editingMember);
+    setIsLoading(false);
+
+    if (res.success && res.data) {
+      setMemberFarmers(memberFarmers.map((m) => (m.id === editingMember.id ? res.data! : m)));
+      showToast(`Member farmer ${editingMember.name} updated successfully.`);
+    } else {
+      setMemberFarmers(memberFarmers.map((m) => (m.id === editingMember.id ? editingMember : m)));
+      showToast(`Member farmer ${editingMember.name} updated.`);
+    }
+    setEditingMember(null);
+  };
+
+  const handleToggleKyc = async (member: MemberFarmer) => {
+    const updatedStatus = !member.kycVerified;
+    const res = await fpoService.updateMember(member.id, { kycVerified: updatedStatus });
+    setMemberFarmers(
+      memberFarmers.map((m) => (m.id === member.id ? { ...m, kycVerified: updatedStatus } : m))
+    );
+    showToast(`KYC status for ${member.name} updated to ${updatedStatus ? 'Verified' : 'Pending Review'}.`);
+  };
+
+  const handleUpdateMemberPayoutStatus = async (
+    member: MemberFarmer,
+    newStatus: 'Paid' | 'Processing' | 'Pending Sale'
+  ) => {
+    await fpoService.updateMember(member.id, { payoutStatus: newStatus });
+    setMemberFarmers(
+      memberFarmers.map((m) => (m.id === member.id ? { ...m, payoutStatus: newStatus } : m))
+    );
+    showToast(
+      `Payout for ${member.name} marked as "${newStatus}"${newStatus === 'Paid' ? ' (Credited to Bank)' : ''}.`
+    );
+  };
+
+  const handleDeleteMember = async (memberId: string, memberName: string) => {
+    if (!window.confirm(`Are you sure you want to remove member farmer ${memberName}?`)) return;
+    await fpoService.deleteMember(memberId);
+    setMemberFarmers(memberFarmers.filter((m) => m.id !== memberId));
+    showToast(`Member farmer ${memberName} removed from database.`);
+  };
+
+  // -------------------------------------------------------------
+  // SILO & INVENTORY HANDLERS (Add, Edit, Update, Delete)
+  // -------------------------------------------------------------
+  const handleAddSilo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSilo.name || !newSilo.crop) {
+      showToast('Please enter silo chamber name and crop type', 'error');
+      return;
+    }
+
+    setIsLoading(true);
+    const payload: Partial<SiloInventory> = {
+      fpoId: user?.id || 'fpo_1',
+      name: newSilo.name,
+      type: newSilo.type,
+      crop: newSilo.crop,
+      variety: newSilo.variety || 'Standard Quality',
+      currentOccupancyMT: parseFloat(newSilo.currentOccupancyMT) || 0,
+      totalCapacityMT: parseFloat(newSilo.totalCapacityMT) || 500,
+      temperatureC: parseFloat(newSilo.temperatureC) || 22.0,
+      humidityPercent: parseFloat(newSilo.humidityPercent) || 55,
+      qualityGrade: newSilo.qualityGrade,
+      moisturePercent: parseFloat(newSilo.moisturePercent) || 10.0,
+      status: newSilo.status,
+    };
+
+    const res = await fpoService.addInventory(payload, user?.id || 'fpo_1');
+    setIsLoading(false);
+
+    if (res.success && res.data) {
+      setSilos([res.data, ...silos]);
+      showToast(`Storage Chamber ${res.data.name} created successfully.`);
+    } else {
+      const localSilo: SiloInventory = {
+        id: `silo_${Date.now()}`,
+        ...(payload as any),
+      };
+      setSilos([localSilo, ...silos]);
+      showToast(`Storage Chamber ${localSilo.name} created.`);
+    }
+
+    setIsAddSiloOpen(false);
+    setNewSilo({
+      name: '',
+      type: 'Grain Aerated Silo',
+      crop: '',
+      variety: '',
+      currentOccupancyMT: '',
+      totalCapacityMT: '',
+      temperatureC: '22.0',
+      humidityPercent: '55',
+      qualityGrade: 'Grade A (Export/Premium)',
+      moisturePercent: '10.0',
+      status: 'Optimal',
+    });
+  };
+
+  const handleUpdateSilo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSilo) return;
+
+    setIsLoading(true);
+    const res = await fpoService.updateInventory(editingSilo.id, editingSilo);
+    setIsLoading(false);
+
+    if (res.success && res.data) {
+      setSilos(silos.map((s) => (s.id === editingSilo.id ? res.data! : s)));
+      showToast(`Silo ${editingSilo.name} updated with live telemetry.`);
+    } else {
+      setSilos(silos.map((s) => (s.id === editingSilo.id ? editingSilo : s)));
+      showToast(`Silo ${editingSilo.name} updated.`);
+    }
+    setEditingSilo(null);
+  };
+
+  const handleDeleteSilo = async (siloId: string, siloName: string) => {
+    if (!window.confirm(`Are you sure you want to delete silo chamber ${siloName}?`)) return;
+    await fpoService.deleteInventory(siloId);
+    setSilos(silos.filter((s) => s.id !== siloId));
+    showToast(`Silo ${siloName} removed.`);
+  };
+
+  // -------------------------------------------------------------
+  // COLLECTIVE PRODUCE LOT HANDLERS (Create, Edit, Delete)
+  // -------------------------------------------------------------
   const handlePublishLot = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsPublishingLot(true);
 
-    const producePayload: Partial<ProduceListing> = {
-      sellerId: user?.id || 'user_fpo_1',
-      sellerName: user?.fpoName || 'Sahyadri Agro Producers Co.',
+    const producePayload: Partial<ProduceListing> & { sellerId: string; cropName: string } = {
+      sellerId: user?.id || 'usr-fpo-01',
+      sellerName: user?.fpoName || user?.name || 'Godavari Valley Kisan Producer Co.',
       sellerRole: 'fpo',
       cropName: lotForm.cropName,
       cropCategory: lotForm.cropCategory,
@@ -364,7 +480,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
       location: {
         district: user?.location?.district || 'Nashik',
         state: user?.location?.state || 'Maharashtra',
-        pincode: user?.location?.pincode || '422202',
+        pincode: user?.location?.pincode || '422306',
         mandiNearby: lotForm.mandiNearby || 'Lasalgaon APMC',
       },
       imageUrl: lotForm.imageUrl,
@@ -374,33 +490,129 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
 
     if (onCreateProduce) {
       await onCreateProduce(producePayload);
+    } else {
+      const res = await produceService.createProduce(producePayload);
+      if (res.data) setFpoProduce([res.data, ...fpoProduce]);
     }
 
     setIsPublishingLot(false);
     setPublishSuccess(true);
+    showToast('Collective Pooled Lot successfully listed on FasalCart Marketplace!');
     setTimeout(() => {
       setPublishSuccess(false);
-      setActiveTab('overview');
-    }, 2000);
+      setActiveTab('produce_lots');
+    }, 1500);
   };
 
-  // Handler for allocating batch to institutional demand
-  const handleAllocateDemand = (demand: CropDemand) => {
-    setAllocatedDemands([...allocatedDemands, demand.id]);
-    setAllocationNotice(
-      `Successfully allocated ${demand.quantityRequired} Qtl pooled lot to ${demand.buyerCompany} at ₹${demand.targetPricePerUnit}/Qtl with ESCROW contract guarantee.`
+  const handleUpdateProduce = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProduce) return;
+
+    setIsLoading(true);
+    await produceService.updateProduce(editingProduce.id, editingProduce);
+    setIsLoading(false);
+
+    setFpoProduce(fpoProduce.map((p) => (p.id === editingProduce.id ? editingProduce : p)));
+    showToast(`Produce lot ${editingProduce.cropName} updated.`);
+    setEditingProduce(null);
+  };
+
+  const handleDeleteProduce = async (produceId: string, cropName: string) => {
+    if (!window.confirm(`Are you sure you want to unlist ${cropName}?`)) return;
+    await produceService.deleteProduce(produceId);
+    setFpoProduce(fpoProduce.filter((p) => p.id !== produceId));
+    showToast(`Lot ${cropName} unlisted from marketplace.`);
+  };
+
+  // -------------------------------------------------------------
+  // INSTITUTIONAL DEMAND ALLOCATION HANDLER
+  // -------------------------------------------------------------
+  const handleAllocateDemand = async (demand: CropDemand) => {
+    setIsLoading(true);
+    const chosenSilo = silos[0]?.id;
+    const res = await fpoService.allocateDemand(
+      demand.id,
+      user?.id || 'fpo_1',
+      user?.fpoName || user?.name || 'Godavari Valley Kisan Producer Co.',
+      chosenSilo
     );
-    setTimeout(() => setAllocationNotice(null), 5000);
+    setIsLoading(false);
+
+    setAllocatedDemands((prev) => [...prev, demand.id]);
+    setDemandList((prev) =>
+      prev.map((d) => (d.id === demand.id ? { ...d, status: 'Fulfilled' as any } : d))
+    );
+
+    // Refresh orders list
+    if (res.data?.order) {
+      setOrderList((prev) => [res.data.order, ...prev]);
+    }
+
+    showToast(
+      res.message ||
+        `Successfully allocated ${demand.quantityRequired} Qtl pooled lot to ${demand.buyerCompany} with ESCROW guarantee.`
+    );
   };
 
-  // Filtered members
-  const filteredMembers = memberFarmers.filter(
-    (m) =>
-      m.name.toLowerCase().includes(memberSearch.toLowerCase()) ||
-      m.village.toLowerCase().includes(memberSearch.toLowerCase()) ||
-      m.crops.toLowerCase().includes(memberSearch.toLowerCase()) ||
-      m.khasraNo.toLowerCase().includes(memberSearch.toLowerCase())
-  );
+  // -------------------------------------------------------------
+  // ORDER STATUS & DISPATCH HANDLERS
+  // -------------------------------------------------------------
+  const handleOpenDispatchModal = (order: Order) => {
+    setDispatchOrderModal(order);
+    setDispatchForm({
+      status: order.status === 'Confirmed' ? 'In Transit' : order.status,
+      vehicleNumber: order.vehicleNumber || 'MH-15-EG-8821',
+      driverName: order.driverName || 'Santosh Shinde',
+      driverPhone: order.driverPhone || '+91 98224 55110',
+    });
+  };
+
+  const handleSaveDispatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dispatchOrderModal) return;
+
+    setIsLoading(true);
+    if (onUpdateOrderStatus) {
+      await onUpdateOrderStatus(dispatchOrderModal.id, dispatchForm.status, `Dispatch logistics assigned: ${dispatchForm.vehicleNumber}`);
+    } else {
+      await fpoService.updateOrderStatus(dispatchOrderModal.id, dispatchForm.status, {
+        vehicleNumber: dispatchForm.vehicleNumber,
+        driverName: dispatchForm.driverName,
+        driverPhone: dispatchForm.driverPhone,
+      });
+    }
+    setIsLoading(false);
+
+    setOrderList((prev) =>
+      prev.map((o) =>
+        o.id === dispatchOrderModal.id
+          ? {
+              ...o,
+              status: dispatchForm.status,
+              vehicleNumber: dispatchForm.vehicleNumber,
+              driverName: dispatchForm.driverName,
+              driverPhone: dispatchForm.driverPhone,
+            }
+          : o
+      )
+    );
+
+    showToast(`Order ${dispatchOrderModal.orderNumber} updated to "${dispatchForm.status}" with vehicle assigned.`);
+    setDispatchOrderModal(null);
+  };
+
+  // Filtered members for directory table
+  const filteredMembers = memberFarmers.filter((m) => {
+    const q = (memberSearch || '').toLowerCase();
+    const matchesQuery =
+      (m.name || '').toLowerCase().includes(q) ||
+      (m.village || '').toLowerCase().includes(q) ||
+      (m.crops || '').toLowerCase().includes(q) ||
+      (m.khasraNo || '').toLowerCase().includes(q);
+    const matchesPayout =
+      memberPayoutFilter === 'All' || m.payoutStatus === memberPayoutFilter;
+    return matchesQuery && matchesPayout;
+  });
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 text-left text-xs">
@@ -410,16 +622,25 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
           <div className="flex items-center gap-2">
             <Building2 className="w-5 h-5 text-amber-400" />
             <span className="bg-emerald-500/10 text-emerald-400 font-bold text-xs px-2.5 py-0.5 rounded-full border border-emerald-400/30">
-              FPO Collective Sourcing & Logistics Engine
+              {t('fpoCollectiveEngine', 'FPO Collective Sourcing & Logistics Engine')}
+            </span>
+            <span className="flex items-center gap-1 text-[10px] text-emerald-400 font-mono bg-slate-800 px-2 py-0.5 rounded-full">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              Live Network
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black font-display text-white">
-            {user?.fpoName || 'Sahyadri Agro Farmers Producer Co. Ltd.'}
+            {user?.fpoName || 'Godavari Valley Kisan Producer Co. Ltd.'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-            Registration: <strong className="text-white font-mono">{user?.fpoRegistrationNumber || 'U01100MH2018PTC309124'}</strong> •{' '}
-            <strong className="text-emerald-400">{user?.memberFarmerCount?.toLocaleString() || '1,450'}</strong> Smallholder Members •{' '}
-            Central Warehouse: <strong className="text-amber-300 font-mono">{totalCapacityMT.toLocaleString()} MT</strong> Silo Network
+            {t('registrationNumber', 'Registration')}:{' '}
+            <strong className="text-white font-mono">
+              {user?.fpoRegistrationNumber || 'MH-NSK-FPO-2023-8812'}
+            </strong>{' '}
+            • <strong className="text-emerald-400">{memberFarmers.length}</strong>{' '}
+            {t('smallholderMembers', 'Verified Smallholder Members')} •{' '}
+            {t('centralWarehouse', 'Silo Storage Capacity')}:{' '}
+            <strong className="text-amber-300 font-mono">{totalCapacityMT.toLocaleString()} MT</strong>
           </p>
         </div>
 
@@ -429,17 +650,50 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
             className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl transition-all shadow-md flex items-center gap-1.5 cursor-pointer text-xs"
           >
             <Plus className="w-4 h-4" />
-            <span>List Collective Lot</span>
+            <span>{t('createLot', 'List Collective Lot')}</span>
+          </button>
+
+          <button
+            onClick={loadFPOData}
+            disabled={isRefreshing}
+            className="px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold rounded-xl transition-all shadow-md text-xs cursor-pointer flex items-center gap-1.5"
+            title="Refresh records"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-emerald-400' : ''}`} />
+            <span>{isRefreshing ? 'Refreshing...' : 'Refresh'}</span>
           </button>
 
           <button
             onClick={() => openReviewModal('FPO Collective Yield')}
             className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold rounded-xl transition-all shadow-md text-xs cursor-pointer"
           >
-            Review Trust Index
+            {t('reviewTrustIndex', 'Review Trust Index')}
           </button>
         </div>
       </div>
+
+      {/* Global Notification Toast */}
+      {notificationMsg && (
+        <div
+          className={`p-4 rounded-xl flex items-center justify-between border animate-in fade-in slide-in-from-top-2 ${
+            notificationMsg.type === 'success'
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+              : 'bg-rose-50 border-rose-300 text-rose-900'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            {notificationMsg.type === 'success' ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
+            )}
+            <span className="font-semibold">{notificationMsg.text}</span>
+          </div>
+          <button onClick={() => setNotificationMsg(null)} className="text-slate-500 hover:text-slate-800">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Primary Navigation Tabs */}
       <div className="flex items-center gap-1.5 border-b border-slate-200 pb-3 overflow-x-auto no-scrollbar">
@@ -447,8 +701,10 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
           { id: 'overview', label: t('overview', 'Executive Overview'), icon: Layers },
           { id: 'members', label: `${t('memberFarmers', 'Member Farmers')} (${memberFarmers.length})`, icon: Users },
           { id: 'inventory', label: `${t('inventory', 'Silos & Cold Storage')} (${silos.length})`, icon: Warehouse },
-          { id: 'create_lot', label: t('createLot', 'Create Pooled Batch'), icon: Package },
-          { id: 'institutional', label: `${t('institutionalDemands', 'Institutional Demands')} (${demands.length})`, icon: Building2 },
+          { id: 'produce_lots', label: `Available Produce (${fpoRelevantProduce.length})`, icon: Package },
+          { id: 'create_lot', label: t('createLot', 'Create Pooled Batch'), icon: Plus },
+          { id: 'institutional', label: `${t('institutionalDemands', 'Institutional Demands')} (${demandList.length})`, icon: Building2 },
+          { id: 'orders', label: `Orders & Logistics (${fpoRelevantOrders.length})`, icon: Truck },
           { id: 'forecast', label: t('aiForecast', 'AI Demand Forecast'), icon: Brain },
           { id: 'payouts', label: t('payoutLedger', 'Member Payout Ledger'), icon: DollarSign },
         ].map((tab) => {
@@ -471,19 +727,6 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
         })}
       </div>
 
-      {/* Global Notification Banner */}
-      {allocationNotice && (
-        <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 p-4 rounded-xl flex items-center justify-between animate-in fade-in slide-in-from-top-2">
-          <div className="flex items-center gap-3">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            <span className="font-semibold">{allocationNotice}</span>
-          </div>
-          <button onClick={() => setAllocationNotice(null)} className="text-emerald-700 hover:text-emerald-950">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
       {/* 1. EXECUTIVE OVERVIEW TAB */}
       {activeTab === 'overview' && (
         <div className="space-y-8">
@@ -494,7 +737,9 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                 <span>Total Aggregated Produce</span>
                 <Package className="w-4 h-4 text-emerald-600" />
               </div>
-              <div className="text-2xl font-black text-slate-900 font-mono">{totalAggregatedMT.toLocaleString()} MT</div>
+              <div className="text-2xl font-black text-slate-900 font-mono">
+                {totalAggregatedMT.toLocaleString()} MT
+              </div>
               <div className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
                 <TrendingUp className="w-3.5 h-3.5 inline" />
                 <span>+18.4% vs last kharif cycle</span>
@@ -507,7 +752,9 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                 <Warehouse className="w-4 h-4 text-amber-500" />
               </div>
               <div className="text-2xl font-black text-slate-900 font-mono">{warehouseOccupancyRate}%</div>
-              <div className="text-[11px] text-slate-500">{totalAggregatedMT} MT / {totalCapacityMT} MT Total</div>
+              <div className="text-[11px] text-slate-500">
+                {totalAggregatedMT} MT / {totalCapacityMT} MT Total
+              </div>
             </div>
 
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-1">
@@ -515,7 +762,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                 <span>Institutional Bulk Deals</span>
                 <Building2 className="w-4 h-4 text-emerald-600" />
               </div>
-              <div className="text-2xl font-black text-emerald-700 font-mono">8 Active</div>
+              <div className="text-2xl font-black text-emerald-700 font-mono">{demandList.length} Active RFQs</div>
               <div className="text-[11px] text-emerald-800 font-medium">BigBasket, Reliance Fresh, ITC</div>
             </div>
 
@@ -538,7 +785,8 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
               </div>
               <h3 className="text-lg font-bold">Upcoming Onion Price Spike Predicted (+12.5% in 30 Days)</h3>
               <p className="text-xs text-slate-300 max-w-xl">
-                Festive demand surge combined with late monsoon in competing southern belts will constrict supply. FPOs advised to stagger release from aerated silos.
+                Festive demand surge combined with late monsoon in competing southern belts will constrict supply. FPOs
+                advised to stagger release from aerated silos.
               </p>
             </div>
             <button
@@ -562,7 +810,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                   onClick={() => setActiveTab('inventory')}
                   className="text-emerald-700 hover:text-emerald-800 font-bold text-xs flex items-center gap-1 cursor-pointer"
                 >
-                  <span>View All Silos</span>
+                  <span>Manage All Silos ({silos.length})</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -595,7 +843,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                       <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
                         <div
                           className="h-full bg-emerald-600 rounded-full"
-                          style={{ width: `${(silo.currentOccupancyMT / silo.totalCapacityMT) * 100}%` }}
+                          style={{ width: `${Math.min(100, (silo.currentOccupancyMT / silo.totalCapacityMT) * 100)}%` }}
                         />
                       </div>
                     </div>
@@ -629,7 +877,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
               </div>
 
               <div className="space-y-3">
-                {demands.slice(0, 3).map((d) => {
+                {demandList.slice(0, 3).map((d) => {
                   const isAllocated = allocatedDemands.includes(d.id);
                   return (
                     <div key={d.id} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
@@ -646,7 +894,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                       </div>
                       <button
                         onClick={() => handleAllocateDemand(d)}
-                        disabled={isAllocated}
+                        disabled={isAllocated || isLoading}
                         className={`w-full py-2 font-bold rounded-lg text-center transition-all cursor-pointer ${
                           isAllocated
                             ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
@@ -664,7 +912,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
         </div>
       )}
 
-      {/* 2. MEMBER FARMERS REGISTRY TAB */}
+      {/* 2. MEMBER FARMERS REGISTRY TAB (MongoDB Connected) */}
       {activeTab === 'members' && (
         <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-6 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
@@ -674,11 +922,11 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                 <span>Smallholder Member Farmers Directory ({memberFarmers.length})</span>
               </h2>
               <p className="text-xs text-slate-500">
-                Verified KYC land records, crop acreage, aggregated deposits, and direct bank settlement status.
+                Verified Records: 7/12 Land Survey Records, Khasra numbers, crop acreage, aggregated deposits, and direct bank settlement status.
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
@@ -686,16 +934,27 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                   placeholder="Search farmer, village, crop..."
                   value={memberSearch}
                   onChange={(e) => setMemberSearch(e.target.value)}
-                  className="pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-emerald-600 focus:outline-none w-48 sm:w-64"
+                  className="pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-emerald-600 focus:outline-none w-48 sm:w-60"
                 />
               </div>
 
+              <select
+                value={memberPayoutFilter}
+                onChange={(e) => setMemberPayoutFilter(e.target.value)}
+                className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-600"
+              >
+                <option value="All">All Payouts</option>
+                <option value="Paid">Paid</option>
+                <option value="Processing">Processing</option>
+                <option value="Pending Sale">Pending Sale</option>
+              </select>
+
               <button
                 onClick={() => setIsAddMemberOpen(!isAddMemberOpen)}
-                className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer text-xs"
+                className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer text-xs shadow-xs"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Add Member</span>
+                <span>Onboard Member</span>
               </button>
             </div>
           </div>
@@ -754,7 +1013,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                   <span className="text-[10px] text-slate-400">Digits only</span>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Land Area (Acres, Numbers)</label>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Land Area (Acres)</label>
                   <input
                     type="text"
                     inputMode="decimal"
@@ -765,7 +1024,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Khasra / 7/12 Land Survey No.</label>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Khasra / 7/12 Survey No.</label>
                   <input
                     type="text"
                     placeholder="e.g. KH-412/1A"
@@ -775,7 +1034,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Initial Deposit Quantity (Quintals, Numbers)</label>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Initial Deposit Quantity (Quintals)</label>
                   <input
                     type="text"
                     inputMode="decimal"
@@ -784,6 +1043,30 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                     onChange={(e) => setNewMember({ ...newMember, initialDepositQtl: sanitizeDecimal(e.target.value) })}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono"
                   />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Crops Harvested</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Nashik Red Onion, Wheat"
+                    value={newMember.crops}
+                    onChange={(e) => setNewMember({ ...newMember, crops: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Allocated Silo Chamber</label>
+                  <select
+                    value={newMember.siloChamber}
+                    onChange={(e) => setNewMember({ ...newMember, siloChamber: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs"
+                  >
+                    {silos.map((s) => (
+                      <option key={s.id} value={s.name}>
+                        {s.name} ({s.crop})
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -797,12 +1080,137 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl"
+                  disabled={isLoading}
+                  className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl shadow-xs"
                 >
-                  Verify & Register Member
+                  {isLoading ? 'Saving...' : 'Verify & Save Member'}
                 </button>
               </div>
             </form>
+          )}
+
+          {/* Edit Member Modal */}
+          {editingMember && (
+            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+              <form
+                onSubmit={handleUpdateMember}
+                className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-slate-200"
+              >
+                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                  <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                    <Edit2 className="w-4 h-4 text-emerald-700" />
+                    <span>Edit Member Farmer Profile</span>
+                  </h3>
+                  <button type="button" onClick={() => setEditingMember(null)} className="text-slate-400 hover:text-slate-600">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Farmer Full Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={editingMember.name}
+                      onChange={(e) => setEditingMember({ ...editingMember, name: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Village</label>
+                      <input
+                        type="text"
+                        value={editingMember.village}
+                        onChange={(e) => setEditingMember({ ...editingMember, village: e.target.value })}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Phone</label>
+                      <input
+                        type="text"
+                        value={editingMember.phone}
+                        onChange={(e) => setEditingMember({ ...editingMember, phone: e.target.value })}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Land Area (Acres)</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={editingMember.landAcres}
+                        onChange={(e) => setEditingMember({ ...editingMember, landAcres: Number(e.target.value) })}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Khasra 7/12 No.</label>
+                      <input
+                        type="text"
+                        value={editingMember.khasraNo}
+                        onChange={(e) => setEditingMember({ ...editingMember, khasraNo: e.target.value })}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Aggregated Qty (Qtl)</label>
+                      <input
+                        type="number"
+                        value={editingMember.aggregatedQtyQtl}
+                        onChange={(e) =>
+                          setEditingMember({ ...editingMember, aggregatedQtyQtl: Number(e.target.value) })
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Payout Status</label>
+                      <select
+                        value={editingMember.payoutStatus}
+                        onChange={(e) =>
+                          setEditingMember({
+                            ...editingMember,
+                            payoutStatus: e.target.value as any,
+                          })
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold"
+                      >
+                        <option value="Paid">Paid</option>
+                        <option value="Processing">Processing</option>
+                        <option value="Pending Sale">Pending Sale</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setEditingMember(null)}
+                    className="px-4 py-2 border border-slate-300 rounded-xl text-slate-700 hover:bg-slate-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl"
+                  >
+                    {isLoading ? 'Saving...' : 'Update Member Record'}
+                  </button>
+                </div>
+              </form>
+            </div>
           )}
 
           {/* Members Table */}
@@ -817,6 +1225,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                   <th className="pb-3 font-semibold">Aggregated Qty</th>
                   <th className="pb-3 font-semibold">Allocated Silo</th>
                   <th className="pb-3 font-semibold">Payout Status</th>
+                  <th className="pb-3 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
@@ -825,9 +1234,17 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                     <td className="py-3">
                       <div className="font-bold text-slate-900 flex items-center gap-1.5">
                         <span>{mf.name}</span>
-                        {mf.kycVerified && (
-                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" title="KYC Verified" />
-                        )}
+                        <button
+                          onClick={() => handleToggleKyc(mf)}
+                          title={`Click to toggle KYC: currently ${mf.kycVerified ? 'Verified' : 'Pending'}`}
+                          className="cursor-pointer"
+                        >
+                          <ShieldCheck
+                            className={`w-3.5 h-3.5 ${
+                              mf.kycVerified ? 'text-emerald-600' : 'text-slate-300'
+                            }`}
+                          />
+                        </button>
                       </div>
                       <div className="text-[11px] text-slate-500 font-mono">{mf.phone}</div>
                     </td>
@@ -840,8 +1257,10 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                     <td className="py-3 font-mono font-bold text-emerald-700">{mf.aggregatedQtyQtl} Qtl</td>
                     <td className="py-3 text-slate-600 text-[11px]">{mf.siloChamber}</td>
                     <td className="py-3">
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                      <select
+                        value={mf.payoutStatus}
+                        onChange={(e) => handleUpdateMemberPayoutStatus(mf, e.target.value as any)}
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold border-0 cursor-pointer focus:ring-1 focus:ring-emerald-500 ${
                           mf.payoutStatus === 'Paid'
                             ? 'bg-emerald-100 text-emerald-800'
                             : mf.payoutStatus === 'Processing'
@@ -849,8 +1268,28 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                             : 'bg-slate-100 text-slate-700'
                         }`}
                       >
-                        {mf.payoutStatus}
-                      </span>
+                        <option value="Paid">✓ Paid</option>
+                        <option value="Processing">Processing</option>
+                        <option value="Pending Sale">Pending Sale</option>
+                      </select>
+                    </td>
+                    <td className="py-3 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => setEditingMember(mf)}
+                          className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                          title="Edit member"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteMember(mf.id, mf.name)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                          title="Delete member"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -860,7 +1299,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
         </div>
       )}
 
-      {/* 3. WAREHOUSE & SILO INVENTORY TAB */}
+      {/* 3. WAREHOUSE & SILO INVENTORY TAB (MongoDB Connected) */}
       {activeTab === 'inventory' && (
         <div className="space-y-6">
           <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-xs">
@@ -868,10 +1307,10 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
               <div>
                 <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                   <Warehouse className="w-5 h-5 text-emerald-700" />
-                  <span>Central Silo Network & Cold Storage Chambers</span>
+                  <span>Central Silo Network & Cold Storage Chambers ({silos.length})</span>
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Real-time IoT sensors monitoring internal temperature, relative humidity, grain moisture, and aeration cycles.
+                  Real-time IoT sensors monitoring temperature, relative humidity, and grain moisture levels.
                 </p>
               </div>
 
@@ -879,9 +1318,273 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                 <span className="bg-emerald-50 text-emerald-800 px-3 py-1 rounded-full font-bold text-xs border border-emerald-200">
                   Total Capacity: {totalCapacityMT.toLocaleString()} MT
                 </span>
+                <button
+                  onClick={() => setIsAddSiloOpen(!isAddSiloOpen)}
+                  className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer text-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Silo Chamber</span>
+                </button>
               </div>
             </div>
 
+            {/* Add Silo Form Modal / Panel */}
+            {isAddSiloOpen && (
+              <form onSubmit={handleAddSilo} className="bg-slate-50 p-5 rounded-2xl border border-emerald-200 space-y-4 animate-in fade-in duration-150">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                  <h3 className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                    <Warehouse className="w-4 h-4 text-emerald-600" />
+                    <span>Register New Silo or Cold Storage Chamber</span>
+                  </h3>
+                  <button type="button" onClick={() => setIsAddSiloOpen(false)} className="text-slate-400 hover:text-slate-600">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Chamber Name *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Silo Chamber 5"
+                      value={newSilo.name}
+                      onChange={(e) => setNewSilo({ ...newSilo, name: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Chamber Type</label>
+                    <select
+                      value={newSilo.type}
+                      onChange={(e) => setNewSilo({ ...newSilo, type: e.target.value as any })}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs"
+                    >
+                      <option value="Grain Aerated Silo">Grain Aerated Silo</option>
+                      <option value="Cold Silo">Cold Silo</option>
+                      <option value="Ventilated Shed">Ventilated Shed</option>
+                      <option value="Grading Station">Grading Station</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Stored Crop *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Sharbati Wheat"
+                      value={newSilo.crop}
+                      onChange={(e) => setNewSilo({ ...newSilo, crop: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Variety</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. C-306 Golden Amber"
+                      value={newSilo.variety}
+                      onChange={(e) => setNewSilo({ ...newSilo, variety: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Current Stored (MT)</label>
+                    <input
+                      type="number"
+                      required
+                      placeholder="e.g. 350"
+                      value={newSilo.currentOccupancyMT}
+                      onChange={(e) => setNewSilo({ ...newSilo, currentOccupancyMT: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Total Capacity (MT)</label>
+                    <input
+                      type="number"
+                      required
+                      placeholder="e.g. 500"
+                      value={newSilo.totalCapacityMT}
+                      onChange={(e) => setNewSilo({ ...newSilo, totalCapacityMT: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Temperature (°C)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={newSilo.temperatureC}
+                      onChange={(e) => setNewSilo({ ...newSilo, temperatureC: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Humidity (% RH)</label>
+                    <input
+                      type="number"
+                      value={newSilo.humidityPercent}
+                      onChange={(e) => setNewSilo({ ...newSilo, humidityPercent: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Moisture (%)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={newSilo.moisturePercent}
+                      onChange={(e) => setNewSilo({ ...newSilo, moisturePercent: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddSiloOpen(false)}
+                    className="px-4 py-2 border border-slate-300 rounded-xl text-slate-700 hover:bg-slate-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl"
+                  >
+                    {isLoading ? 'Saving...' : 'Register Silo Chamber'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Edit Silo Modal */}
+            {editingSilo && (
+              <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+                <form
+                  onSubmit={handleUpdateSilo}
+                  className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-slate-200"
+                >
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                    <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                      <Edit2 className="w-4 h-4 text-emerald-700" />
+                      <span>Update Silo Chamber Readings</span>
+                    </h3>
+                    <button type="button" onClick={() => setEditingSilo(null)} className="text-slate-400 hover:text-slate-600">
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Chamber Name</label>
+                      <input
+                        type="text"
+                        value={editingSilo.name}
+                        onChange={(e) => setEditingSilo({ ...editingSilo, name: e.target.value })}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Stored MT</label>
+                        <input
+                          type="number"
+                          value={editingSilo.currentOccupancyMT}
+                          onChange={(e) =>
+                            setEditingSilo({ ...editingSilo, currentOccupancyMT: Number(e.target.value) })
+                          }
+                          className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Total Capacity MT</label>
+                        <input
+                          type="number"
+                          value={editingSilo.totalCapacityMT}
+                          onChange={(e) =>
+                            setEditingSilo({ ...editingSilo, totalCapacityMT: Number(e.target.value) })
+                          }
+                          className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Temp (°C)</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={editingSilo.temperatureC}
+                          onChange={(e) =>
+                            setEditingSilo({ ...editingSilo, temperatureC: Number(e.target.value) })
+                          }
+                          className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Humidity (%)</label>
+                        <input
+                          type="number"
+                          value={editingSilo.humidityPercent}
+                          onChange={(e) =>
+                            setEditingSilo({ ...editingSilo, humidityPercent: Number(e.target.value) })
+                          }
+                          className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Moisture (%)</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={editingSilo.moisturePercent}
+                          onChange={(e) =>
+                            setEditingSilo({ ...editingSilo, moisturePercent: Number(e.target.value) })
+                          }
+                          className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Operational Status</label>
+                      <select
+                        value={editingSilo.status}
+                        onChange={(e) => setEditingSilo({ ...editingSilo, status: e.target.value as any })}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold"
+                      >
+                        <option value="Optimal">Optimal</option>
+                        <option value="Ready for Dispatch">Ready for Dispatch</option>
+                        <option value="Inspection Due">Inspection Due</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setEditingSilo(null)}
+                      className="px-4 py-2 border border-slate-300 rounded-xl text-slate-700 hover:bg-slate-100"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isLoading}
+                      className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl"
+                    >
+                      {isLoading ? 'Saving...' : 'Update Chamber'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {/* Silos Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {silos.map((silo) => (
                 <div key={silo.id} className="bg-slate-50 rounded-2xl border border-slate-200 p-5 space-y-4 shadow-2xs">
@@ -890,17 +1593,33 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                       <h3 className="font-bold text-sm text-slate-900">{silo.name}</h3>
                       <span className="text-[11px] text-slate-500 font-medium">{silo.type}</span>
                     </div>
-                    <span
-                      className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
-                        silo.status === 'Optimal'
-                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                          : silo.status === 'Ready for Dispatch'
-                          ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                          : 'bg-rose-100 text-rose-800 border border-rose-300'
-                      }`}
-                    >
-                      {silo.status}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                          silo.status === 'Optimal'
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            : silo.status === 'Ready for Dispatch'
+                            ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                            : 'bg-rose-100 text-rose-800 border border-rose-300'
+                        }`}
+                      >
+                        {silo.status}
+                      </span>
+                      <button
+                        onClick={() => setEditingSilo(silo)}
+                        className="p-1 text-slate-400 hover:text-emerald-700 rounded-md"
+                        title="Edit readings"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteSilo(silo.id, silo.name)}
+                        className="p-1 text-slate-400 hover:text-rose-600 rounded-md"
+                        title="Delete silo"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="space-y-1">
@@ -914,7 +1633,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                     <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
                       <div
                         className="h-full bg-emerald-600 rounded-full transition-all"
-                        style={{ width: `${(silo.currentOccupancyMT / silo.totalCapacityMT) * 100}%` }}
+                        style={{ width: `${Math.min(100, (silo.currentOccupancyMT / silo.totalCapacityMT) * 100)}%` }}
                       />
                     </div>
                   </div>
@@ -943,7 +1662,9 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between pt-2">
-                    <span className="text-[11px] text-slate-500 font-medium">QC Grade: <strong className="text-slate-800">{silo.qualityGrade}</strong></span>
+                    <span className="text-[11px] text-slate-500 font-medium">
+                      QC Grade: <strong className="text-slate-800">{silo.qualityGrade}</strong>
+                    </span>
                     <button
                       onClick={() => {
                         setLotForm((prev) => ({
@@ -951,6 +1672,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                           cropName: silo.crop,
                           variety: silo.variety,
                           quantityAvailable: silo.currentOccupancyMT * 10,
+                          moistureContentPercent: silo.moisturePercent,
                         }));
                         setActiveTab('create_lot');
                       }}
@@ -966,7 +1688,206 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
         </div>
       )}
 
-      {/* 4. CREATE POOLED MARKETPLACE LOT TAB */}
+      {/* 4. AVAILABLE PRODUCE (FPO COLLECTIVE LOTS) */}
+      {activeTab === 'produce_lots' && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-6 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Package className="w-5 h-5 text-emerald-700" />
+                <span>Active FPO Collective Produce Lots ({fpoRelevantProduce.length})</span>
+              </h2>
+              <p className="text-xs text-slate-500">
+                Managed inventory: Live listings visible to institutional buyers, retail chains, and food processors.
+              </p>
+            </div>
+
+            <button
+              onClick={() => setActiveTab('create_lot')}
+              className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer text-xs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Publish New Lot</span>
+            </button>
+          </div>
+
+          {/* Edit Produce Modal */}
+          {editingProduce && (
+            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+              <form
+                onSubmit={handleUpdateProduce}
+                className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200"
+              >
+                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                  <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                    <Edit2 className="w-4 h-4 text-emerald-700" />
+                    <span>Edit Collective Produce Lot</span>
+                  </h3>
+                  <button type="button" onClick={() => setEditingProduce(null)} className="text-slate-400 hover:text-slate-600">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Crop Name</label>
+                    <input
+                      type="text"
+                      value={editingProduce.cropName}
+                      onChange={(e) => setEditingProduce({ ...editingProduce, cropName: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Asking Price (₹/Qtl)</label>
+                      <input
+                        type="number"
+                        value={editingProduce.pricePerUnit}
+                        onChange={(e) =>
+                          setEditingProduce({ ...editingProduce, pricePerUnit: Number(e.target.value) })
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Quantity (Qtl)</label>
+                      <input
+                        type="number"
+                        value={editingProduce.quantityAvailable}
+                        onChange={(e) =>
+                          setEditingProduce({ ...editingProduce, quantityAvailable: Number(e.target.value) })
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Status</label>
+                    <select
+                      value={editingProduce.status}
+                      onChange={(e) => setEditingProduce({ ...editingProduce, status: e.target.value as any })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold"
+                    >
+                      <option value="Available">Available</option>
+                      <option value="Low Stock">Low Stock</option>
+                      <option value="Sold Out">Sold Out</option>
+                      <option value="Reserved">Reserved</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setEditingProduce(null)}
+                    className="px-4 py-2 border border-slate-300 rounded-xl text-slate-700 hover:bg-slate-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl"
+                  >
+                    {isLoading ? 'Saving...' : 'Update Lot'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Produce Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {fpoRelevantProduce.map((produce) => (
+              <div
+                key={produce.id}
+                className="bg-slate-50 rounded-2xl border border-slate-200 overflow-hidden shadow-2xs hover:shadow-md transition-shadow flex flex-col justify-between"
+              >
+                <div>
+                  <div className="h-40 relative overflow-hidden bg-slate-200">
+                    <img
+                      src={produce.imageUrl}
+                      alt={produce.cropName}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute top-3 right-3 bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-bold px-2.5 py-1 rounded-full">
+                      {produce.qualityGrade}
+                    </div>
+                    {produce.organicCertified && (
+                      <div className="absolute top-3 left-3 bg-emerald-700 text-white text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
+                        <Sparkles className="w-3 h-3" />
+                        Organic
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <h3 className="font-bold text-sm text-slate-900">{produce.cropName}</h3>
+                        <p className="text-[11px] text-slate-500">{produce.variety}</p>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-mono font-black text-emerald-800 text-sm">
+                          ₹{produce.pricePerUnit.toLocaleString()}/Qtl
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          APMC: ₹{produce.marketReferencePrice}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-[11px] bg-white p-2.5 rounded-xl border border-slate-200/80">
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Stock Available</span>
+                        <strong className="text-slate-800 font-mono">{produce.quantityAvailable} Qtl</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Min Order</span>
+                        <strong className="text-slate-800 font-mono">{produce.minOrderQuantity} Qtl</strong>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-4 pt-0 border-t border-slate-200/60 flex items-center justify-between mt-2">
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      produce.status === 'Available'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {produce.status}
+                  </span>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => setEditingProduce(produce)}
+                      className="px-3 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-semibold flex items-center gap-1"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                      Edit
+                    </button>
+                    <button
+                      onClick={() => handleDeleteProduce(produce.id, produce.cropName)}
+                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                      title="Unlist lot"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 5. CREATE POOLED MARKETPLACE LOT TAB */}
       {activeTab === 'create_lot' && (
         <div className="max-w-3xl mx-auto bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 space-y-6 shadow-xs">
           <div className="border-b border-slate-100 pb-4">
@@ -983,7 +1904,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
             <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 p-4 rounded-xl flex items-center gap-3">
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
               <div className="font-semibold text-xs">
-                Collective Lot successfully published to the marketplace! Redirecting...
+                Collective Lot successfully published! Redirecting to Produce Lots...
               </div>
             </div>
           )}
@@ -1113,7 +2034,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
             <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
               <button
                 type="button"
-                onClick={() => setActiveTab('overview')}
+                onClick={() => setActiveTab('produce_lots')}
                 className="px-5 py-2.5 border border-slate-300 rounded-xl text-slate-700 font-semibold hover:bg-slate-50 cursor-pointer"
               >
                 Cancel
@@ -1140,14 +2061,14 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
         </div>
       )}
 
-      {/* 5. INSTITUTIONAL RFQS & CONTRACTS TAB */}
+      {/* 6. INSTITUTIONAL RFQS & CONTRACTS TAB */}
       {activeTab === 'institutional' && (
         <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-6 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <div>
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-amber-500" />
-                <span>Verified Institutional Bulk Demands & RFQs</span>
+                <span>Verified Institutional Bulk Demands & RFQs ({demandList.length})</span>
               </h2>
               <p className="text-xs text-slate-500">
                 Direct procurement requests from supermarket chains, food processing giants, and export houses.
@@ -1160,7 +2081,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {demands.map((demand) => {
+            {demandList.map((demand) => {
               const isAllocated = allocatedDemands.includes(demand.id);
               return (
                 <div key={demand.id} className="p-5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-3.5">
@@ -1168,11 +2089,12 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                     <div>
                       <h3 className="font-bold text-sm text-slate-900">{demand.buyerCompany}</h3>
                       <div className="text-[11px] text-slate-500">
-                        Contact: {demand.buyerName} • Destination: {demand.deliveryLocation.cityOrDistrict}, {demand.deliveryLocation.state}
+                        Contact: {demand.buyerName} • Destination: {demand.deliveryLocation.cityOrDistrict},{' '}
+                        {demand.deliveryLocation.state}
                       </div>
                     </div>
                     <span className="text-sm font-black text-emerald-800 font-mono">
-                      ₹{demand.targetPricePerUnit.toLocaleString()}/Qtl
+                      ₹{(demand.targetPricePerUnit || 0).toLocaleString()}/Qtl
                     </span>
                   </div>
 
@@ -1199,7 +2121,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                     <span className="text-[11px] font-semibold text-amber-700">Urgency: {demand.urgency}</span>
                     <button
                       onClick={() => handleAllocateDemand(demand)}
-                      disabled={isAllocated}
+                      disabled={isAllocated || isLoading}
                       className={`px-4 py-2 font-bold rounded-xl text-xs transition-all cursor-pointer ${
                         isAllocated
                           ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
@@ -1216,7 +2138,173 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
         </div>
       )}
 
-      {/* 6. AI DEMAND & PRICE FORECASTING TAB */}
+      {/* 7. ORDERS & LOGISTICS TAB */}
+      {activeTab === 'orders' && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-6 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Truck className="w-5 h-5 text-emerald-700" />
+                <span>FPO Orders & Logistics Dispatch ({fpoRelevantOrders.length})</span>
+              </h2>
+              <p className="text-xs text-slate-500">
+                Track buyer purchase orders, update transit milestones, assign delivery vehicles, and monitor escrow release.
+              </p>
+            </div>
+          </div>
+
+          {/* Dispatch Modal */}
+          {dispatchOrderModal && (
+            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+              <form
+                onSubmit={handleSaveDispatch}
+                className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200"
+              >
+                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                  <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                    <Truck className="w-4 h-4 text-emerald-700" />
+                    <span>Assign Dispatch Logistics</span>
+                  </h3>
+                  <button type="button" onClick={() => setDispatchOrderModal(null)} className="text-slate-400 hover:text-slate-600">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Order Status</label>
+                    <select
+                      value={dispatchForm.status}
+                      onChange={(e) => setDispatchForm({ ...dispatchForm, status: e.target.value as any })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold"
+                    >
+                      <option value="Confirmed">Confirmed</option>
+                      <option value="Processing">Processing / Quality Check</option>
+                      <option value="In Transit">In Transit</option>
+                      <option value="Delivered">Delivered (Release Escrow)</option>
+                      <option value="Cancelled">Cancelled</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Vehicle Plate Number</label>
+                    <input
+                      type="text"
+                      value={dispatchForm.vehicleNumber}
+                      onChange={(e) => setDispatchForm({ ...dispatchForm, vehicleNumber: e.target.value })}
+                      placeholder="e.g. MH-15-EG-8821"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Driver Name</label>
+                      <input
+                        type="text"
+                        value={dispatchForm.driverName}
+                        onChange={(e) => setDispatchForm({ ...dispatchForm, driverName: e.target.value })}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Driver Contact</label>
+                      <input
+                        type="text"
+                        value={dispatchForm.driverPhone}
+                        onChange={(e) => setDispatchForm({ ...dispatchForm, driverPhone: e.target.value })}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setDispatchOrderModal(null)}
+                    className="px-4 py-2 border border-slate-300 rounded-xl text-slate-700 hover:bg-slate-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl"
+                  >
+                    {isLoading ? 'Saving...' : 'Confirm Dispatch'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 text-[11px] uppercase tracking-wider">
+                  <th className="pb-3 font-semibold">Order Number & Date</th>
+                  <th className="pb-3 font-semibold">Buyer Institution</th>
+                  <th className="pb-3 font-semibold">Crop & Qty</th>
+                  <th className="pb-3 font-semibold">Total Amount</th>
+                  <th className="pb-3 font-semibold">Escrow Status</th>
+                  <th className="pb-3 font-semibold">Delivery Status</th>
+                  <th className="pb-3 font-semibold text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {fpoRelevantOrders.map((order) => (
+                  <tr key={order.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="py-3 font-mono font-bold text-slate-900">
+                      <div>{order.orderNumber}</div>
+                      <div className="text-[10px] text-slate-400 font-normal">{order.orderDate}</div>
+                    </td>
+                    <td className="py-3 font-medium text-slate-800">
+                      <div>{order.buyerCompany || order.buyerName}</div>
+                      <div className="text-[11px] text-slate-500">{order.buyerLocation}</div>
+                    </td>
+                    <td className="py-3">
+                      <div className="font-semibold text-slate-900">{order.cropName}</div>
+                      <div className="text-[11px] text-slate-500 font-mono">{order.quantity} Quintals</div>
+                    </td>
+                    <td className="py-3 font-mono font-bold text-emerald-800">
+                      ₹{(order.totalAmount || 0).toLocaleString()}
+                    </td>
+                    <td className="py-3">
+                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                        {order.paymentStatus || 'Escrow Deposited'}
+                      </span>
+                    </td>
+                    <td className="py-3">
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                          order.status === 'Delivered'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : order.status === 'In Transit'
+                            ? 'bg-sky-100 text-sky-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {order.status}
+                      </span>
+                    </td>
+                    <td className="py-3 text-right">
+                      <button
+                        onClick={() => handleOpenDispatchModal(order)}
+                        className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-xs"
+                      >
+                        Manage Logistics
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* 8. AI DEMAND & PRICE FORECASTING TAB */}
       {activeTab === 'forecast' && (
         <div className="space-y-6">
           <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 text-white border border-slate-800 space-y-6 shadow-xl">
@@ -1259,7 +2347,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                   <div className="bg-slate-800/80 p-5 rounded-xl border border-slate-700 space-y-2">
                     <span className="text-slate-400 text-xs">Demand Trajectory (Next 90 Days):</span>
                     <div className="text-2xl font-black text-amber-400 font-display">
-                      {activeForecast.predictedDemandNextQuarterMT?.toLocaleString()} MT
+                      {(activeForecast.predictedDemandNextQuarterMT || 0).toLocaleString()} MT
                     </div>
                     <div className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1">
                       <TrendingUp className="w-3.5 h-3.5 inline" />
@@ -1285,7 +2373,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                   </div>
                 </div>
 
-                {/* Historical vs Predicted Monthly Demand Chart / Bar Representation */}
+                {/* Monthly Demand & Price Projection Curve */}
                 <div className="bg-slate-800/50 p-6 rounded-xl border border-slate-700 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
@@ -1348,7 +2436,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
         </div>
       )}
 
-      {/* 7. TRANSPARENT MEMBER PAYOUT LEDGER TAB */}
+      {/* 9. TRANSPARENT MEMBER PAYOUT LEDGER TAB */}
       {activeTab === 'payouts' && (
         <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-6 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
@@ -1363,7 +2451,7 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
             </div>
 
             <button
-              onClick={() => alert('Member payout statement exported to PDF / CSV successfully.')}
+              onClick={() => showToast('Member payout ledger statement exported to CSV successfully.')}
               className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer text-xs"
             >
               <Download className="w-3.5 h-3.5" />
@@ -1374,13 +2462,17 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-xl space-y-1">
               <span className="text-slate-500 text-xs">Total Disbursed This Cycle</span>
-              <div className="text-2xl font-black text-emerald-800 font-mono">₹14,28,400</div>
+              <div className="text-2xl font-black text-emerald-800 font-mono">
+                ₹{fpoStats.totalDisbursedINR.toLocaleString()}
+              </div>
               <div className="text-[11px] text-emerald-700">Direct NEFT/UPI Transfers</div>
             </div>
 
             <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl space-y-1">
               <span className="text-slate-500 text-xs">Escrow Pending Release</span>
-              <div className="text-2xl font-black text-amber-800 font-mono">₹4,12,000</div>
+              <div className="text-2xl font-black text-amber-800 font-mono">
+                ₹{fpoStats.escrowPendingINR.toLocaleString()}
+              </div>
               <div className="text-[11px] text-amber-700">Awaiting transit quality check</div>
             </div>
 
@@ -1400,13 +2492,14 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                   <th className="pb-3 font-semibold">Quantity</th>
                   <th className="pb-3 font-semibold">Realized Rate</th>
                   <th className="pb-3 font-semibold">Net Payout</th>
+                  <th className="pb-3 font-semibold">Bank / UPI Details</th>
                   <th className="pb-3 font-semibold">Bank Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {memberFarmers.map((mf, index) => {
                   const rate = 2850;
-                  const gross = mf.aggregatedQtyQtl * rate;
+                  const gross = (mf.aggregatedQtyQtl || 0) * rate;
                   const fpoReserve = Math.round(gross * 0.015);
                   const net = gross - fpoReserve;
 
@@ -1417,6 +2510,9 @@ export const FPODashboard: React.FC<FPODashboardProps> = ({
                       <td className="py-3 font-mono font-bold text-slate-800">{mf.aggregatedQtyQtl} Qtl</td>
                       <td className="py-3 font-mono text-emerald-800">₹{rate}/Qtl</td>
                       <td className="py-3 font-mono font-bold text-emerald-700">₹{net.toLocaleString()}</td>
+                      <td className="py-3 text-slate-500 font-mono text-[11px]">
+                        {mf.bankAccount?.upiId || `${mf.bankAccount?.bankName} (A/C ...${mf.bankAccount?.accountNumber?.slice(-4) || '1192'})`}
+                      </td>
                       <td className="py-3">
                         <span
                           className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${

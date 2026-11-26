@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Globe,
   User as UserIcon,
@@ -26,6 +26,7 @@ interface HeaderProps {
   currentView: string;
   setCurrentView: (view: string) => void;
   openAuthModal: (mode: 'login' | 'register', defaultRole?: UserRole) => void;
+  openAdminAuthModal?: () => void;
   openReviewModal: () => void;
   openProfileModal: () => void;
 }
@@ -34,20 +35,49 @@ export const Header: React.FC<HeaderProps> = ({
   currentView,
   setCurrentView,
   openAuthModal,
+  openAdminAuthModal,
   openReviewModal,
   openProfileModal,
 }) => {
-  const { user, role, isLoggedIn, logout, switchRole } = useAuth();
+  const { user, role, isLoggedIn, logout } = useAuth();
   const { language, setLanguage, languages, currentLanguageOption, t } = useLanguage();
   const [langDropdownOpen, setLangDropdownOpen] = useState(false);
-  const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
 
-  const roles: { role: UserRole; label: string; icon: string; desc: string }[] = [
-    { role: 'farmer', label: t('roleFarmer', 'Farmer (Kisan)'), icon: '👨‍🌾', desc: 'Sell produce & track payouts' },
-    { role: 'fpo', label: t('roleFPO', 'FPO (Farmer Org)'), icon: '🏢', desc: 'Aggregate & AI demand forecasts' },
-    { role: 'buyer', label: t('roleBuyer', 'Buyer (Wholesaler)'), icon: '🛒', desc: 'Procure & track route weather' },
-  ];
+  const langDropdownRef = useRef<HTMLDivElement>(null);
+  const userDropdownRef = useRef<HTMLDivElement>(null);
+
+  // Close dropdowns on outside click or pressing Escape
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (langDropdownRef.current && !langDropdownRef.current.contains(event.target as Node)) {
+        setLangDropdownOpen(false);
+      }
+      if (userDropdownRef.current && !userDropdownRef.current.contains(event.target as Node)) {
+        setUserDropdownOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setLangDropdownOpen(false);
+        setUserDropdownOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  // Close dropdowns when changing page view
+  useEffect(() => {
+    setLangDropdownOpen(false);
+    setUserDropdownOpen(false);
+  }, [currentView]);
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
@@ -60,7 +90,7 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
               {t('liveMandiTicker', 'LIVE APMC')}
             </span>
-            <div className="flex items-center gap-6 overflow-x-auto no-scrollbar font-mono text-[11px] whitespace-nowrap">
+            <div className="flex items-center gap-6 overflow-x-auto no-scrollbar font-mono text-xs whitespace-nowrap">
               <span className="flex items-center gap-1 text-slate-200">
                 🧅 Onion: <strong className="text-white">₹1,820/qtl</strong>
                 <TrendingUp className="w-3.5 h-3.5 text-emerald-400 inline" />
@@ -86,9 +116,9 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Direct Agri-Trade Platform Badge */}
           <div className="hidden md:flex items-center gap-2 whitespace-nowrap">
-            <span className="bg-emerald-500/10 text-emerald-400 font-medium px-2.5 py-0.5 rounded-md border border-emerald-500/30 text-[11px] flex items-center gap-1.5">
-              <Award className="w-3 h-3 text-amber-400" />
-              Direct Agri-Trade & e-NAM Aligned
+            <span className="bg-emerald-500/10 text-emerald-400 font-medium px-2.5 py-0.5 rounded-md border border-emerald-500/30 text-xs flex items-center gap-1.5">
+              <Award className="w-3.5 h-3.5 text-amber-400" />
+              {t('directAgriTradeBadge', 'Direct Agri-Trade & e-NAM Aligned')}
             </span>
           </div>
         </div>
@@ -100,7 +130,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Logo */}
           <button
             onClick={() => setCurrentView('landing')}
-            className="flex items-center text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded-lg"
+            className="flex items-center text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded-lg cursor-pointer"
           >
             <Logo size="md" />
           </button>
@@ -109,7 +139,7 @@ export const Header: React.FC<HeaderProps> = ({
           <nav className="hidden lg:flex items-center gap-1.5">
             <button
               onClick={() => setCurrentView('landing')}
-              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors ${
+              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
                 currentView === 'landing'
                   ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200/80'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -119,7 +149,7 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
             <button
               onClick={() => setCurrentView('marketplace')}
-              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors ${
+              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
                 currentView === 'marketplace'
                   ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200/80'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -129,7 +159,7 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
             <button
               onClick={() => setCurrentView('mandi')}
-              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors ${
+              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
                 currentView === 'mandi'
                   ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200/80'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -139,7 +169,7 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
             <button
               onClick={() => setCurrentView('logistics')}
-              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors ${
+              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
                 currentView === 'logistics'
                   ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200/80'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -148,8 +178,18 @@ export const Header: React.FC<HeaderProps> = ({
               {t('weatherLogistics', 'Logistics & Weather')}
             </button>
             <button
+              onClick={() => setCurrentView('appointments')}
+              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                currentView === 'appointments'
+                  ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200/80'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              {t('appointmentsNav', 'Expert Booking')}
+            </button>
+            <button
               onClick={() => setCurrentView('reviews')}
-              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors ${
+              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
                 currentView === 'reviews'
                   ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200/80'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -157,29 +197,66 @@ export const Header: React.FC<HeaderProps> = ({
             >
               {t('reviews', 'Reviews')}
             </button>
+
+            {/* Prominent Dashboard Nav Link */}
+            {isLoggedIn ? (
+              <button
+                onClick={() => setCurrentView('dashboard')}
+                className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  currentView === 'dashboard'
+                    ? 'bg-emerald-700 text-white shadow-xs'
+                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200/80'
+                }`}
+              >
+                <Layers className="w-4 h-4" />
+                <span className="capitalize">
+                  {role === 'admin'
+                    ? t('adminConsole', 'Admin Console')
+                    : role === 'farmer'
+                    ? t('roleFarmer', 'Farmer Dashboard')
+                    : role === 'fpo'
+                    ? t('roleFPO', 'FPO Dashboard')
+                    : t('roleBuyer', 'Buyer Dashboard')}
+                </span>
+              </button>
+            ) : (
+              <button
+                onClick={() => openAuthModal('login')}
+                className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+                  currentView === 'dashboard'
+                    ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200/80'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <Layers className="w-4 h-4 text-emerald-600" />
+                <span>{t('dashboard', 'Dashboard')}</span>
+              </button>
+            )}
           </nav>
 
           {/* Right Controls: Language Selector, Demo Switcher, Auth Buttons */}
           <div className="flex items-center gap-2.5">
             {/* Language Switcher Dropdown */}
-            <div className="relative">
+            <div ref={langDropdownRef} className="relative">
               <button
                 onClick={() => {
                   setLangDropdownOpen(!langDropdownOpen);
-                  setRoleDropdownOpen(false);
+                  setUserDropdownOpen(false);
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 transition-colors"
-                title="Change Language"
+                className="flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 transition-colors cursor-pointer shadow-2xs active:bg-slate-300"
+                title={t('selectLanguage', 'Change Language / भाषा बदलें')}
+                aria-label="Change language"
+                aria-expanded={langDropdownOpen}
               >
                 <Globe className="w-3.5 h-3.5 text-emerald-600" />
-                <span>{currentLanguageOption.nativeName}</span>
-                <ChevronDown className="w-3 h-3 text-slate-400" />
+                <span className="font-bold text-slate-800">{currentLanguageOption.nativeName}</span>
+                <ChevronDown className={`w-3 h-3 text-slate-500 transition-transform duration-200 ${langDropdownOpen ? 'rotate-180' : ''}`} />
               </button>
 
               {langDropdownOpen && (
-                <div className="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                <div className="absolute right-0 mt-2 w-52 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
                   <div className="px-3 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                    Select Language / भाषा
+                    {t('selectLanguage', 'Select Language / भाषा')}
                   </div>
                   {languages.map((lang) => (
                     <button
@@ -188,91 +265,26 @@ export const Header: React.FC<HeaderProps> = ({
                         setLanguage(lang.code);
                         setLangDropdownOpen(false);
                       }}
-                      className={`w-full flex items-center justify-between px-3 py-2 text-xs text-left transition-colors ${
+                      className={`w-full flex items-center justify-between px-3 py-2 text-xs text-left transition-colors cursor-pointer ${
                         language === lang.code
                           ? 'bg-emerald-50 text-emerald-800 font-bold'
                           : 'text-slate-700 hover:bg-slate-50'
                       }`}
                     >
                       <span className="flex items-center gap-2">
-                        <span>{lang.flag}</span>
-                        <span>{lang.nativeName}</span>
+                        <span className="text-base leading-none">{lang.flag}</span>
+                        <span className="font-semibold">{lang.nativeName}</span>
                       </span>
-                      <span className="text-[11px] text-slate-400">{lang.name}</span>
+                      <span className="text-[11px] text-slate-400 font-mono">{lang.name}</span>
                     </button>
                   ))}
-                </div>
-              )}
-            </div>
-
-            {/* Login & Role Switcher */}
-            <div className="relative">
-              <button
-                onClick={() => {
-                  setRoleDropdownOpen(!roleDropdownOpen);
-                  setLangDropdownOpen(false);
-                }}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-950 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-300 transition-colors"
-                title="Login & Switch Role"
-              >
-                <LogIn className="w-3.5 h-3.5 text-emerald-700" />
-                <span className="hidden sm:inline text-emerald-800 font-medium">Login:</span>
-                <strong className="text-emerald-950 capitalize">
-                  {role === 'farmer' ? 'Farmer' : role === 'fpo' ? 'FPO' : role === 'buyer' ? 'Buyer' : 'Admin'}
-                </strong>
-                <ChevronDown className="w-3 h-3 text-emerald-700" />
-              </button>
-
-              {roleDropdownOpen && (
-                <div className="absolute right-0 mt-2 w-64 bg-white rounded-xl shadow-2xl border border-slate-200 py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
-                  <div className="px-3 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                    Select Login Role
-                  </div>
-                  {roles.map((r) => (
-                    <button
-                      key={r.role}
-                      onClick={() => {
-                        switchRole(r.role);
-                        setRoleDropdownOpen(false);
-                        setCurrentView('dashboard');
-                      }}
-                      className={`w-full flex items-start gap-2.5 px-3 py-2.5 text-left text-xs transition-colors ${
-                        role === r.role ? 'bg-emerald-50 text-emerald-900 font-semibold' : 'hover:bg-slate-50 text-slate-800'
-                      }`}
-                    >
-                      <span className="text-lg">{r.icon}</span>
-                      <div className="flex flex-col">
-                        <span className="font-bold flex items-center gap-1.5">
-                          {r.label}
-                          {role === r.role && (
-                            <span className="bg-emerald-600 text-white text-[9px] px-1.5 py-0.5 rounded-full font-bold">
-                              Active
-                            </span>
-                          )}
-                        </span>
-                        <span className="text-[11px] text-slate-500 font-normal">{r.desc}</span>
-                      </div>
-                    </button>
-                  ))}
-                  <div className="mt-1 pt-1.5 border-t border-slate-100 px-2">
-                    <button
-                      onClick={() => {
-                        setRoleDropdownOpen(false);
-                        openAuthModal('login');
-                      }}
-                      className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
-                    >
-                      <LogIn className="w-3.5 h-3.5 text-emerald-700" />
-                      <span>Sign In with Password / Email</span>
-                    </button>
-                  </div>
                 </div>
               )}
             </div>
 
             {/* User Auth Action or Profile Dropdown Button */}
             {isLoggedIn && user ? (
-              <div className="relative flex items-center gap-1.5">
+              <div ref={userDropdownRef} className="relative flex items-center gap-1.5">
                 {/* Profile & Account Button */}
                 <button
                   onClick={() => openProfileModal()}
@@ -290,7 +302,6 @@ export const Header: React.FC<HeaderProps> = ({
                   onClick={() => {
                     setUserDropdownOpen(!userDropdownOpen);
                     setLangDropdownOpen(false);
-                    setRoleDropdownOpen(false);
                   }}
                   className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                   title="User Menu"
@@ -340,6 +351,7 @@ export const Header: React.FC<HeaderProps> = ({
                       <button
                         onClick={() => {
                           logout();
+                          setCurrentView('landing');
                           setUserDropdownOpen(false);
                         }}
                         className="w-full flex items-center gap-2 px-4 py-2 text-xs text-left text-rose-600 hover:bg-rose-50 font-semibold cursor-pointer"
@@ -352,20 +364,13 @@ export const Header: React.FC<HeaderProps> = ({
                 )}
               </div>
             ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => openAuthModal('login')}
-                  className="px-3 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-                >
-                  {t('login', 'Login')}
-                </button>
-                <button
-                  onClick={() => openAuthModal('register')}
-                  className="px-3.5 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 shadow-xs shadow-emerald-800/20 rounded-lg transition-all cursor-pointer"
-                >
-                  {t('register', 'Register')}
-                </button>
-              </div>
+              <button
+                onClick={() => openAuthModal('login')}
+                className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 shadow-xs shadow-emerald-800/20 rounded-lg transition-all cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>{t('login', 'Login')}</span>
+              </button>
             )}
           </div>
         </div>

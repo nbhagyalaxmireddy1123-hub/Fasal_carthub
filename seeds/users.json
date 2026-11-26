@@ -1,0 +1,57 @@
+[
+  {
+    "_id": "usr_1",
+    "name": "Ramesh Patil",
+    "email": "ramesh.patil@kisanmail.in",
+    "phone": "+91 98220 12345",
+    "role": "FARMER",
+    "location": {
+      "villageOrCity": "Pimpalgaon Baswant",
+      "district": "Nashik",
+      "state": "Maharashtra",
+      "pincode": "422209"
+    },
+    "verified": true,
+    "isActive": true,
+    "landAreaAcres": 6.5,
+    "primaryCrops": ["Nashik Red Onion", "Soybean", "Tomato"],
+    "createdAt": { "$date": "2026-01-15T00:00:00.000Z" }
+  },
+  {
+    "_id": "usr_2",
+    "name": "Godavari Valley Kisan Producer Co.",
+    "email": "contact@godavarivalleyfpo.in",
+    "phone": "+91 98221 55667",
+    "role": "FPO",
+    "location": {
+      "villageOrCity": "Lasalgaon",
+      "district": "Nashik",
+      "state": "Maharashtra",
+      "pincode": "422306"
+    },
+    "verified": true,
+    "isActive": true,
+    "fpoName": "Godavari Valley Kisan Producer Co.",
+    "memberFarmerCount": 380,
+    "warehouseCapacityMT": 1500,
+    "createdAt": { "$date": "2026-01-15T00:00:00.000Z" }
+  },
+  {
+    "_id": "usr_3",
+    "name": "Suresh Agro Foods Ltd",
+    "email": "procurements@sureshagro.com",
+    "phone": "+91 98200 44556",
+    "role": "BUYER",
+    "buyerType": "Processor",
+    "companyName": "Suresh Agro Foods Ltd",
+    "location": {
+      "villageOrCity": "Vashi APMC",
+      "district": "Navi Mumbai",
+      "state": "Maharashtra",
+      "pincode": "400703"
+    },
+    "verified": true,
+    "isActive": true,
+    "createdAt": { "$date": "2026-01-15T00:00:00.000Z" }
+  }
+]
